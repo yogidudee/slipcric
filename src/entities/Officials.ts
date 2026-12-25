@@ -1,4 +1,4 @@
-import { BoxGeometry, Mesh, MeshStandardMaterial } from 'three';
+import { BoxGeometry, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import { CharacterRig, POSE, Pose } from '../animation/CharacterRig';
 import { batsmanKit, umpireKit } from './Kits';
 import { blobShadow } from './Fielder';
@@ -72,5 +72,51 @@ export class NonStriker {
     this.rig.blendTo(POSE.nonStriker, Math.min(1, dt * 5));
     this.rig.add('spine', 0.1 * backingUp + Math.sin(this.t * 1.6) * 0.001);
     this.rig.apply();
+  }
+}
+
+const STANCE: Pose = {
+  spine: [0.22, 0, 0],
+  chest: [0.1, 0, 0],
+  hipL: [-0.42, 0, 0.16],
+  hipR: [-0.42, 0, -0.16],
+  knL: [0.6, 0, 0],
+  knR: [0.6, 0, 0],
+  anL: [-0.18, 0, 0],
+  anR: [-0.18, 0, 0],
+};
+
+/** The striker: side-on at the crease, both hands on the handle of the player's bat. */
+export class Striker {
+  rig = new CharacterRig(batsmanKit({}));
+  shadow = blobShadow();
+  private hand = 1;
+  private t = 0;
+
+  constructor(hand: number) {
+    this.place(hand);
+    this.rig.setPose(STANCE);
+    this.rig.apply();
+  }
+
+  place(hand: number) {
+    this.hand = hand;
+    const x = -0.5 * hand;
+    const z = CFG.bat.planeZ + 0.3;
+    this.rig.root.position.set(x, 0, z);
+    // chest to the off side, front shoulder at the bowler
+    this.rig.root.rotation.y = (Math.PI / 2) * hand;
+    this.shadow.position.set(x, 0.011, z);
+  }
+
+  /** @param grip world position of the hands on the bat handle */
+  update(dt: number, grip: Vector3) {
+    this.t += dt;
+    this.rig.blendTo(STANCE, Math.min(1, dt * 6));
+    // head turned down the pitch, a little breathing
+    this.rig.add('neck', 0, 1.15 * this.hand, 0);
+    this.rig.add('spine', Math.sin(this.t * 1.4) * 0.004);
+    this.rig.apply();
+    this.rig.reachHands(grip, 1, 0.05);
   }
 }

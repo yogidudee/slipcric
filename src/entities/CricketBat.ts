@@ -385,14 +385,19 @@ export class CricketBat {
    * @param swing  rotation about the hands (rad): + backswing, - follow-through
    * @param twist  roll of the blade about its long axis during the follow-through
    */
-  update(pose: BatPose, swing: number, twist: number, hand: Hand, eye: Vector3) {
+  /** world position of the hands on the handle */
+  gripWorld(out: Vector3): Vector3 {
+    return out.setFromMatrixPosition(this.gloveBottom.matrixWorld);
+  }
+
+  update(pose: BatPose, swing: number, twist: number, hand: Hand, eye: Vector3, roll = 0) {
     const k = B.pivotLocalY - B.sweetY;
     _a.copy(pose.origin).addScaledVector(pose.Y, k);
     _m.makeBasis(pose.X, pose.Y, pose.Z);
     _m.setPosition(_a);
     this.root.matrix.copy(_m);
     this.root.matrixWorldNeedsUpdate = true;
-    this.swing.rotation.set(swing, twist, 0);
+    this.swing.rotation.set(swing, twist, roll);
     this.root.updateMatrixWorld(true);
 
     // forearms: from each glove's cuff back towards the batsman's shoulders (below the camera)

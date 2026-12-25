@@ -10,7 +10,7 @@ import { CricketBall } from '../entities/CricketBall';
 import { Stumps } from '../entities/Stumps';
 import { Bowler } from '../entities/Bowler';
 import { Fielder, blobShadow } from '../entities/Fielder';
-import { NonStriker, Umpire } from '../entities/Officials';
+import { NonStriker, Striker, Umpire } from '../entities/Officials';
 import { Stadium } from '../environment/Stadium';
 import { createSkyTexture } from '../environment/Sky';
 import { LightRig, createLighting } from '../environment/Lighting';
@@ -61,6 +61,10 @@ export class Game {
   fielders: Fielder[] = [];
   umpire = new Umpire();
   nonStriker: NonStriker;
+  striker: Striker;
+  private grip = new Vector3();
+  private liftVis = 0;
+  private rollVis = 0;
   replay = new ReplaySystem();
   marker = createArrivalMarker();
   hud = new Scoreboard();
@@ -127,6 +131,8 @@ export class Game {
     this.scene.add(this.bowler.rig.root, this.bowlerShadow, this.umpire.rig.root, this.umpire.shadow);
     this.nonStriker = new NonStriker(1);
     this.scene.add(this.nonStriker.rig.root, this.nonStriker.shadow);
+    this.striker = new Striker(1);
+    this.scene.add(this.striker.rig.root, this.striker.shadow);
     this.sim.fielders.forEach((f, i) => {
       if (f.role === 'bowler') return;
       const v = new Fielder(f, i);
@@ -184,6 +190,7 @@ export class Game {
         this.input.hand = this.hand;
         this.input.recenter();
         this.nonStriker.place(this.hand);
+        this.striker.place(this.hand);
         if (this.sim.phase === 'idle' || this.sim.phase === 'dead') this.sim.prepare(this.plan?.speedKmh ?? 90);
         break;
       }
@@ -805,9 +812,23 @@ export class Game {
 
     // ---- bat
     this.swing = playing ? this.computeSwing(sdt) : damp(this.swing, 0, 8, dt);
-    this.bat.update(sim.pose, this.swing, this.twist, this.hand, this.cams.eye);
-    // the first-person rig only makes sense from the batsman's eyes
-    this.bat.root.visible = this.bat.arms.visible = this.cams.mode === 'first';
+    // with motion controls the bat follows the phone itself: lift the phone and the bat
+    // lifts, lean it and the bat leans. That freedom fades out as the ball arrives so the
+    // bat that meets the ball is exactly the one the collision code uses.
+    let lift = 0;
+    let roll = 0;
+    const mo = this.input.motion;
+    if (playing && !this.input.override && this.input.scheme === 'motion' && mo.status === 'active' && mo.calibration.calibrated) {
+      const tc = this.dstate === 'live' && sim.phase === 'flight' && !sim.missed ? sim.timeToContact : sim.contactTime >= 0 && this.dstate !== 'between' && this.dstate !== 'runup' ? 0 : 1;
+      const free = smoothstep(0.08, 0.35, tc);
+      const p = (mo.settings.invertY ? mo.tilt.pitch : -mo.tilt.pitch) * (Math.PI / 180);
+      lift = clamp(p * 1.6, -0.35, 1.9) * free;
+      roll = clamp(-mo.tilt.roll * (Math.PI / 180) * 0.9, -0.9, 0.9) * free;
+    }
+    this.liftVis = damp(this.liftVis, lift, 18, dt);
+    this.rollVis = damp(this.rollVis, roll, 18, dt);
+    this.bat.update(sim.pose, Math.max(this.swing, this.liftVis) + Math.min(0, this.swing), this.twist, this.hand, this.cams.eye, this.rollVis);
+    this.striker.update(adt, this.bat.gripWorld(this.grip));
     const aids = this.mode.aids && playing;
     this.bat.sweetViz.visible = (aids && this.settings.showSweet) || dev.showSweet;
     this.bat.sweetViz.scale.setScalar(sim.assist);
