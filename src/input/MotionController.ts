@@ -125,7 +125,8 @@ export class MotionController {
   };
 
   /** most recent swing of the phone (dir: -1 left .. +1 right in screen space) */
-  swing = { t: -1e9, dir: 0, power: 0 };
+  swing = { t: -1e9, dir: 0, power: 0, scoop: false };
+  private swUp = 0;
   hasGyro = false;
   private swLat = 0;
   private swFwd = 0;
@@ -162,11 +163,14 @@ export class MotionController {
     const dt = this.swLast ? Math.min(0.05, (now - this.swLast) / 1000) : 1 / 60;
     this.swLast = now;
     if (speed < M.swingStartDps) {
-      if (now - this.swing.t > 250) this.swLat = this.swFwd = this.swPeak = 0;
+      if (now - this.swing.t > 250) this.swLat = this.swFwd = this.swPeak = this.swUp = 0;
       return;
     }
     this.swLat += lat * dt;
     this.swFwd += Math.abs(fwd) * dt;
+    // + = the bottom of the phone being pushed up and away (top tipping back at the player)
+    this.swUp += fwd * dt;
+    this.swing.scoop = this.swUp > 6 && this.swUp > Math.abs(this.swLat) * 1.1;
     this.swPeak = Math.max(this.swPeak, speed);
     this.swing.t = now;
     this.swing.dir = Math.max(-1, Math.min(1, (this.swLat / (Math.abs(this.swLat) + this.swFwd * 0.6 + 1e-3)) * 1.25)) * (this.settings.flipSwing ? -1 : 1);
@@ -179,6 +183,7 @@ export class MotionController {
     this.swing.t = performance.now();
     this.swing.dir = dir;
     this.swing.power = power;
+    this.swing.scoop = false;
   }
 
   private sample(now: number) {

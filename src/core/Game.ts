@@ -510,6 +510,11 @@ export class Game {
           this.haptics.weak?.();
           this.hud.banner('BLOCKED', 'Swing the phone to play a shot', 'white', true, 1.2);
           this.shownHeadline = 'BLOCKED';
+        } else if (sim.swingIntent && sim.swingIntent.scoop) {
+          this.audio.play('bat_good', 0.9, pan);
+          this.haptics.good();
+          this.hud.banner('SCOOP', '', 'lime', true, 1.0);
+          this.shownHeadline = 'SCOOP';
         } else if (e.quality >= CFG.contact.six) {
           this.audio.play('bat_middle', 1, pan);
           this.haptics.middle();
@@ -663,12 +668,12 @@ export class Game {
   // ---------------------------------------------------------------- frame
 
   /** with motion controls the player has to swing the phone; other schemes stroke automatically */
-  private swingIntent(): { dir: number; power: number } | null | undefined {
+  private swingIntent(): { dir: number; power: number; scoop?: boolean } | null | undefined {
     const m = this.input.motion;
     if (this.input.override || this.input.scheme !== 'motion' || !this.settings.swingToHit || !m.hasGyro) return undefined;
-    if (this.sweep) return { dir: this.sweep.dir * this.hand, power: Math.max(0.5, m.swing.power) };
+    if (this.sweep) return { dir: this.sweep.dir * this.hand, power: m.swing.power, scoop: m.swing.scoop };
     if (performance.now() - m.swing.t > CFG.motion.swingWindow * 1000) return null;
-    return { dir: m.swing.dir * this.hand, power: m.swing.power };
+    return { dir: m.swing.dir * this.hand, power: m.swing.power, scoop: m.swing.scoop };
   }
 
   private reviews = 1;

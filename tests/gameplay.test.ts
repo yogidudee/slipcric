@@ -387,3 +387,11 @@ describe('appeals and DRS truth', () => {
     expect(sim.outcome!.edgeReal).toBe(true);
   });
 });
+
+describe('scoop', () => {
+  it('a middled scoop goes behind the wicket for six', () => {
+    const sim = play({ seed: 11, lx: 0, ly: S, setup: (s) => (s.swingIntent = { dir: 0, power: 0.8, scoop: true }) });
+    expect(Math.abs(sim.shot!.azimuthDeg)).toBeGreaterThan(130);
+    expect(sim.outcome!.type).toBe('six');
+  });
+});

@@ -68,6 +68,8 @@ export function speedForCarry(target: number, elevRad: number, y0: number): numb
 export interface SwingIntent {
   dir: number;
   power: number;
+  /** an upward flick from underneath: the ball is helped over the keeper's head */
+  scoop?: boolean;
 }
 
 export function computeShot(
@@ -123,6 +125,8 @@ export function computeShot(
     az = az * 0.3 + swing.dir * 58;
   }
   az = clamp(az, -72, 76);
+  const scoop = !!swing && !!swing.scoop;
+  if (scoop) az = -158 + rng.range(-14, 14); // fine, behind square on the leg side
   const blocked = swing === null;
 
   let kind: ShotKind;
@@ -138,6 +142,25 @@ export function computeShot(
     kind = 'toe';
     elev = -12;
     speed = rng.range(2, 4.5);
+  } else if (scoop) {
+    // the scoop: get under it and use the bowler's pace. Middle it and it clears the rope
+    // behind the keeper; get it wrong and it goes straight up
+    if (tier === 'perfect' || tier === 'excellent') {
+      kind = 'six';
+      elev = rng.range(40, 47);
+      const dx = Math.sin(az * DEG) * hand;
+      const dz = -Math.cos(az * DEG);
+      const rope = distanceToRope(c.point.x, c.point.z, dx, dz);
+      speed = speedForCarry(rope + (tier === 'perfect' ? 8 : -6), elev * DEG, c.point.y) * S.power;
+    } else if (tier === 'good') {
+      kind = 'good';
+      elev = rng.range(38, 46);
+      speed = rng.range(16, 20);
+    } else {
+      kind = 'popup';
+      elev = rng.range(58, 70);
+      speed = rng.range(8, 11);
+    }
   } else if (blocked) {
     // no swing: the ball meets a dead bat and drops at the batsman's feet
     kind = 'weak';
