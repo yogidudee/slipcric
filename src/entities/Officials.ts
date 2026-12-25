@@ -69,7 +69,7 @@ export class NonStriker {
 
   update(dt: number, backingUp: number) {
     this.t += dt;
-    this.rig.blendTo(POSE.nonStriker, Math.min(1, dt * 5));
+    this.rig.setPose(POSE.nonStriker);
     this.rig.add('spine', 0.1 * backingUp + Math.sin(this.t * 1.6) * 0.001);
     this.rig.apply();
   }
@@ -137,7 +137,7 @@ export class Striker {
     const dx = tx - bx;
     const dz = tz - bz;
     const d = Math.hypot(dx, dz);
-    const max = 0.75;
+    const max = 1.1;
     if (d > max) {
       tx = bx + (dx / d) * max;
       tz = bz + (dz / d) * max;
@@ -154,11 +154,20 @@ export class Striker {
     this.px += (tx - this.px) * k;
     this.pz += (tz - this.pz) * k;
     this.crouch += (crouchT - this.crouch) * k;
+    // never let the body lag far enough behind for the hands to come off the handle
+    const lx = tx - this.px;
+    const lz = tz - this.pz;
+    const lag = Math.hypot(lx, lz);
+    if (lag > 0.12) {
+      this.px = tx - (lx / lag) * 0.12;
+      this.pz = tz - (lz / lag) * 0.12;
+    }
     this.rig.root.position.set(this.px, 0, this.pz);
     this.rig.root.rotation.y = this.yaw;
     this.shadow.position.set(this.px, 0.011, this.pz);
 
-    this.rig.blendTo(STANCE, Math.min(1, dt * 6));
+    // set, not blend: the offsets below must not pile up frame after frame
+    this.rig.setPose(STANCE);
     this.rig.add('spine', this.crouch * 0.6 + Math.sin(this.t * 1.4) * 0.004);
     this.rig.add('chest', this.crouch * 0.3);
     this.rig.add('hipL', -this.crouch * 0.5);

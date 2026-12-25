@@ -871,7 +871,7 @@ export class Game {
     this.liftVis = damp(this.liftVis, lift, 18, dt);
     this.rollVis = damp(this.rollVis, roll, 18, dt);
     this.bat.update(sim.pose, Math.max(this.swing, this.liftVis) + Math.min(0, this.swing), this.twist, this.hand, this.cams.eye, this.rollVis);
-    this.striker.update(adt, this.bat.gripWorld(this.grip), this.swing);
+    this.striker.update(dt, this.bat.gripWorld(this.grip), this.swing);
     const aids = this.mode.aids && playing;
     this.bat.sweetViz.visible = (aids && this.settings.showSweet) || dev.showSweet;
     this.bat.sweetViz.scale.setScalar(sim.assist);
