@@ -53,7 +53,7 @@ Browsers only deliver gyroscope data on `https://` pages. Any of these work:
 
 ### Testing on a real iPhone
 
-1. Open the HTTPS URL in **Safari** (iOS 13+). Rotate to landscape.
+1. Open the HTTPS URL in **Safari** (iOS 13+). Hold the phone upright or sideways – both work.
 2. Tap **Play**, then **Tap to Enable Motion** and allow "Motion & Orientation Access".
    If you tapped "Don't Allow": close the tab, reopen it and try again (iOS remembers the
    answer per page load); in a home-screen app, remove and re-add it.

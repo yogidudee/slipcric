@@ -325,11 +325,10 @@ export class Game {
     try {
       const el = document.documentElement as any;
       const p = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.();
-      Promise.resolve(p)
-        .then(() => (screen.orientation as any)?.lock?.('landscape'))
-        .catch(() => {});
+      // plays in whichever way the phone is held: no orientation lock
+      Promise.resolve(p).catch(() => {});
     } catch {
-      /* not supported (iPhone Safari): the rotate prompt handles it */
+      /* fullscreen not supported (iPhone Safari) */
     }
   }
 

@@ -126,7 +126,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #rotate h2 { font-style: italic; font-weight: 900; text-transform: uppercase; margin: 18px 0 6px; } #rotate p { color: var(--mute); font-size: 13px; margin: 0; }
 .rot-phone { width: 56px; height: 100px; border: 4px solid var(--white); border-radius: 12px; margin: 0 auto; animation: rot 2s ease-in-out infinite; }
 @keyframes rot { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+
 #boot { position: fixed; inset: 0; z-index: 100; background: var(--navy); display: flex; flex-direction: column; gap: 22px; align-items: center; justify-content: center; font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--mute); transition: opacity 0.5s; }
 #boot.gone { opacity: 0; pointer-events: none; }
 
@@ -141,3 +141,4 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 @media (max-height: 420px) { .logo p { display: none; } .btn span { display: none; } .menu-inner { gap: 8px; } .card-stats b { font-size: 14px; } #bat-diagram { height: 96px; width: 36px; } }
 @media (max-width: 640px) and (orientation: portrait) { .menu-inner { width: 86vw; } #menu { background: rgba(8, 14, 28, 0.8); } }
+@media (orientation: portrait) { .card { bottom: calc(64px + var(--sab)); } }
