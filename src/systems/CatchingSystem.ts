@@ -234,7 +234,7 @@ export function planCatch(
   if (pick < 0) return null;
   const b = _best[pick];
   const f = fielders[pick];
-  const pCatch = clamp(f.skill - 0.72 * Math.pow(Math.min(1, b.diff), 1.6), 0.12, 0.98);
+  const pCatch = clamp(f.skill - 0.5 * Math.pow(Math.min(1, b.diff), 1.6), 0.12, 0.98);
   const roll = rng.next();
   const willCatch = force ? force === 'catch' : roll < pCatch;
   return {

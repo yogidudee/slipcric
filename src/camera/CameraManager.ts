@@ -136,5 +136,18 @@ export class CameraManager {
       this.camera.updateProjectionMatrix();
     }
     this.camera.lookAt(this.curLook);
+    if (this.shake > 0.0005) {
+      const s = this.shake;
+      this.camera.position.x += Math.sin(t * 91) * s;
+      this.camera.position.y += Math.sin(t * 127 + 1.3) * s;
+      this.camera.rotateZ(Math.sin(t * 73) * s * 0.5);
+      this.shake *= Math.exp(-dt * 9);
+    }
+  }
+
+  /** screen shake (metres of camera jolt), decays by itself */
+  shake = 0;
+  addShake(a: number) {
+    this.shake = Math.max(this.shake, a);
   }
 }

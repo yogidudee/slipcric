@@ -26,6 +26,12 @@
         <button class="icon-btn glass" id="btn-settings" aria-label="Settings">⚙</button>
         <button class="icon-btn glass" id="btn-pause" aria-label="Pause">❚❚</button>
       </div>
+      <button class="drs-btn hidden" id="btn-drs">Review<small id="drs-left">1 left</small></button>
+      <div class="drs glass hidden" id="drs">
+        <div class="drs-head"><b>DRS</b><span>UltraEdge</span></div>
+        <canvas id="drs-wave" width="560" height="150"></canvas>
+        <div class="drs-verdict" id="drs-verdict">Decision pending…</div>
+      </div>
       <button class="hud-bl glass" id="btn-calibrate"><span class="dot"></span><span id="calib-label">Recalibrate</span></button>
       <div class="hud-speed glass hidden" id="hud-speed"><b id="hud-kmh">0</b><span>km/h</span><em id="hud-dtype"></em></div>
       <div class="card glass hidden" id="card">

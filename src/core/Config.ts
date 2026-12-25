@@ -105,16 +105,16 @@ export const CFG = {
 
   fielding: {
     reaction: 0.2,
-    closeReaction: 0.21,
-    reach: 0.5,
-    closeSpeed: 2.9,
+    closeReaction: 0.17,
+    reach: 0.62,
+    closeSpeed: 3.5,
     runSpeed: 7.2,
     dive: 1.5,
-    skill: 0.94,
+    skill: 0.97,
     catchMinY: 0.07,
     catchMaxY: 2.55,
     /** chance that the umpire gives a feather edge out on appeal - pure luck */
-    appealOutChance: 0.5,
+    appealOutChance: 0.6,
   },
 
   motion: {

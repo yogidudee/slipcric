@@ -363,3 +363,27 @@ describe('swing power', () => {
     expect(run(0.1).outcome!.runs).toBeLessThanOrEqual(3);
   });
 });
+
+describe('appeals and DRS truth', () => {
+  it('a near miss can be wrongly given out, and the outcome records there was no edge', () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const probe = play({ seed, type: 'off', lx: 0, ly: S });
+      const side = Math.sign(probe.pose.X.x) || 1;
+      const sim = play({ seed, type: 'off', lx: side * (HW + CFG.world.ballRadius + 0.04), ly: S, setup: (s) => (s.luck = () => 0) });
+      if (!sim.missed || sim.outcome!.type === 'bowled') continue;
+      seen++;
+      expect(sim.outcome!.appeal).toBe('out');
+      expect(sim.outcome!.wicket).toBe(true);
+      expect(sim.outcome!.edgeReal).toBe(false);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+  it('a real feather given out is a real edge', () => {
+    const probe = play({ seed: 2, type: 'off', lx: 0, ly: S });
+    const side = Math.sign(probe.pose.X.x) || 1;
+    const sim = play({ seed: 2, type: 'off', speed: 105, lx: side * (HW + 0.0325), ly: S, force: 'catch', setup: (s) => (s.luck = () => 0) });
+    expect(sim.outcome!.appeal).toBe('out');
+    expect(sim.outcome!.edgeReal).toBe(true);
+  });
+});

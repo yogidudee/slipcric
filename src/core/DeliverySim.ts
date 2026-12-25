@@ -61,6 +61,8 @@ export interface Outcome {
   feather: boolean;
   dropped: boolean;
   appeal: '' | 'out' | 'notout';
+  /** for an appeal: did the ball really touch the bat? (what a DRS review finds) */
+  edgeReal: boolean;
   fielder: string;
   speedKmh: number;
   distance: number;
@@ -94,6 +96,7 @@ export function standHeight(rad: number): number {
 const _pose = createBatPose();
 const _probe = createBall();
 const _tmp = new Vector3();
+const _mv = new Vector3();
 const _aim = { x: 0, y: 0 };
 
 /**
@@ -143,6 +146,8 @@ export class DeliverySim {
   private boundaryDone = false;
   private appealWait = -1;
   private appealOut = false;
+  private appealReal = false;
+  private closeMiss = false;
 
   constructor(seed = 1) {
     this.rng = new Rng(seed);
@@ -188,6 +193,7 @@ export class DeliverySim {
     this.postTime = 0;
     this.boundaryDone = false;
     this.appealWait = -1;
+    this.closeMiss = false;
     this.ball.held = true;
     this.ball.stopped = false;
     this.ball.rolling = false;
@@ -277,6 +283,11 @@ export class DeliverySim {
           this.timeToContact = -1e-3;
           this.contactTime = this.time;
           this.events.push({ type: 'miss' });
+          // beaten by a whisker? that is what gets a bowler appealing for a catch behind
+          _mv.subVectors(b.pos, this.pose.origin);
+          const mx = Math.abs(_mv.dot(this.pose.X));
+          const my = _mv.dot(this.pose.Y) + CFG.bat.sweetY;
+          this.closeMiss = mx < CFG.bat.halfWidth + r + 0.09 && my > -0.05 && my < CFG.bat.bladeLength + 0.15;
           const take = planKeeperTake(b, this.keeper);
           if (take) {
             this.catchPlan = take;
@@ -500,12 +511,24 @@ export class DeliverySim {
       f.handTarget.copy(plan.point);
       if (plan.isTake) {
         this.events.push({ type: 'keeperTake' });
+        if (this.closeMiss && this.luck() < 0.6) {
+          // nothing on it, but they go up anyway - and umpires get these wrong
+          this.appealReal = false;
+          this.appealOut = this.luck() < 0.4;
+          this.appealWait = 1.5;
+          this.events.push({ type: 'appeal', out: this.appealOut });
+          for (const g of this.fielders) if (g.close || g.role === 'bowler') if (g !== f) (g.action = 'appeal'), (g.actionT = 0);
+          this.pending = this.makeOutcome('playmiss', 0, false, '', 'NOT OUT', '');
+          this.linger = 0.9;
+          return;
+        }
         this.finish(this.makeOutcome('playmiss', 0, false, '', 'DOT BALL', 'Beaten - through to the keeper'), 0.45);
         return;
       }
       this.events.push({ type: 'caught', fielder: f, dive: plan.dive });
       if (this.feather && f.role === 'keeper') {
         // faint nick: the bowler goes up, and the umpire's finger is pure luck
+        this.appealReal = true;
         this.appealOut = this.luck() < CFG.fielding.appealOutChance;
         this.appealWait = 1.5;
         this.events.push({ type: 'appeal', out: this.appealOut });
@@ -551,14 +574,16 @@ export class DeliverySim {
     const f = this.keeper;
     this.events.push({ type: 'decision', out: this.appealOut });
     if (this.appealOut) {
-      const o = this.makeOutcome('caught', 0, true, 'caught_behind', 'OUT', 'Feathered behind - the umpire raises the finger');
+      const o = this.makeOutcome('caught', 0, true, 'caught_behind', 'OUT', this.appealReal ? 'Feathered behind - the umpire raises the finger' : 'Given out caught behind');
       o.appeal = 'out';
+      o.edgeReal = this.appealReal;
       o.fielder = f.name;
       this.pending = o;
       for (const g of this.fielders) if (g.close || g.role === 'bowler') (g.action = 'celebrate'), (g.actionT = 0);
     } else {
-      const o = this.makeOutcome('notout', 0, false, '', 'NOT OUT', 'Faint edge - the umpire is unmoved');
+      const o = this.makeOutcome(this.appealReal ? 'notout' : 'playmiss', 0, false, '', 'NOT OUT', this.appealReal ? 'Faint edge - the umpire is unmoved' : 'Beaten - the appeal is turned down');
       o.appeal = 'notout';
+      o.edgeReal = this.appealReal;
       this.pending = o;
       for (const g of this.fielders) if (g.close || g.role === 'bowler') (g.action = 'dejected'), (g.actionT = 0);
     }
@@ -626,6 +651,7 @@ export class DeliverySim {
       feather: this.feather,
       dropped: this.dropped,
       appeal: '',
+      edgeReal: false,
       fielder: '',
       speedKmh: this.spec?.speedKmh ?? 0,
       distance: c ? this.distanceFromBat() : 0,

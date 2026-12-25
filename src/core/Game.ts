@@ -240,6 +240,7 @@ export class Game {
       this.audio.suspend(false);
       this.startMode(this.mode.id);
     });
+    onTap($('btn-drs'), () => this.startDrs());
     onTap($('pause-settings'), () => {
       show($('pause'), false);
       this.settingsUi.open(() => show($('pause'), true));
@@ -262,7 +263,7 @@ export class Game {
   }
 
   private onTapScreen() {
-    if (this.state !== 'play') return;
+    if (this.state !== 'play' || this.drsActive) return;
     if (this.dstate === 'live' && (this.sim.contact || this.sim.missed) && this.postReal > 0.45) {
       this.skipping = true;
       this.sim.fastForward();
@@ -348,6 +349,8 @@ export class Game {
     this.results.hide();
     show($('pause'), false);
     this.score.reset(this.mode.maxBalls, this.mode.maxWickets);
+    this.reviews = 1;
+    this.endDrs();
     resetDifficulty();
     this.resolveScheme();
     this.input.recenter();
@@ -498,6 +501,7 @@ export class Game {
           this.audio.play('edge', e.feather ? 0.45 : 0.9, pan, e.feather ? 1.2 : 1);
           if (e.feather) this.haptics.feather();
           else this.haptics.edge();
+          this.cams.addShake(e.feather ? 0.012 : 0.03);
           const name = e.feather ? 'FAINT EDGE' : `${e.edge.toUpperCase()} EDGE`;
           this.hud.banner(name, '', 'white', true, 1.1);
           this.shownHeadline = name;
@@ -642,9 +646,16 @@ export class Game {
         else if (o.wicket) this.audio.play('groan', 0.7);
       }
     }
+    if (o.appeal === 'out' && this.reviews > 0) {
+      // given out caught behind: the batsman may send it upstairs
+      this.drsOutcome = o;
+      $('drs-left').textContent = `${this.reviews} left`;
+      show($('btn-drs'), true);
+      this.drsOffer = true;
+    }
     if (o.wicket && this.mode.id === 'practice') this.hud.toast('Out - but practice never ends', 1.6);
     this.dstate = 'hold';
-    this.timer = this.holdTime();
+    this.timer = this.drsOffer ? 4.5 : this.holdTime();
     this.slowTimer = 0;
     this.audio.setCrowdLevel(0.22);
   }
@@ -658,6 +669,102 @@ export class Game {
     if (this.sweep) return { dir: this.sweep.dir * this.hand, power: Math.max(0.5, m.swing.power) };
     if (performance.now() - m.swing.t > CFG.motion.swingWindow * 1000) return null;
     return { dir: m.swing.dir * this.hand, power: m.swing.power };
+  }
+
+  private reviews = 1;
+  private drsOffer = false;
+  private drsActive = false;
+  private drsOutcome: Outcome | null = null;
+  private drsRaf = 0;
+  private drsTimers: number[] = [];
+
+  private endDrs() {
+    this.drsOffer = this.drsActive = false;
+    this.drsOutcome = null;
+    cancelAnimationFrame(this.drsRaf);
+    for (const t of this.drsTimers) clearTimeout(t);
+    this.drsTimers.length = 0;
+    show($('btn-drs'), false);
+    show($('drs'), false);
+  }
+
+  /** the batsman reviews: UltraEdge shows whether the ball really touched the bat */
+  private startDrs() {
+    const o = this.drsOutcome;
+    if (!o || !this.drsOffer || this.dstate !== 'hold') return;
+    this.drsOffer = false;
+    this.drsActive = true;
+    show($('btn-drs'), false);
+    show($('drs'), true);
+    this.timer = 99;
+    this.audio.play('ui', 0.6);
+    const verdict = $('drs-verdict');
+    verdict.className = 'drs-verdict';
+    verdict.textContent = 'Decision pending…';
+    const cv = $('drs-wave') as HTMLCanvasElement;
+    const g = cv.getContext('2d')!;
+    const W = cv.width;
+    const H = cv.height;
+    const t0 = performance.now();
+    const DUR = 2600;
+    const noise = Array.from({ length: W }, (_, i) => Math.sin(i * 0.7) * 1.2 + Math.sin(i * 0.23 + 1) * 1.6 + (Math.random() - 0.5) * 2.4);
+    const draw = () => {
+      const k = Math.min(1, (performance.now() - t0) / DUR);
+      g.clearRect(0, 0, W, H);
+      g.strokeStyle = 'rgba(255,255,255,0.08)';
+      g.lineWidth = 1;
+      for (let x = 0; x < W; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+      // the frame where the ball passes the bat
+      const bx = W * 0.62;
+      g.fillStyle = 'rgba(200,243,29,0.12)';
+      g.fillRect(bx - 14, 0, 28, H);
+      g.fillStyle = 'rgba(255,255,255,0.5)';
+      g.font = '700 10px system-ui, sans-serif';
+      g.fillText('BALL PASSES BAT', bx - 44, 14);
+      g.strokeStyle = '#c8f31d';
+      g.lineWidth = 2;
+      g.beginPath();
+      const end = Math.floor(W * k);
+      for (let x = 0; x < end; x++) {
+        let y = noise[x];
+        if (o.edgeReal) {
+          const d = x - bx;
+          y += Math.exp(-(d * d) / 60) * Math.sin(d * 1.3) * 52;
+        }
+        if (x === 0) g.moveTo(x, H / 2 + y);
+        else g.lineTo(x, H / 2 + y);
+      }
+      g.stroke();
+      if (k < 1) this.drsRaf = requestAnimationFrame(draw);
+    };
+    draw();
+    this.drsTimers.push(
+      window.setTimeout(() => {
+        if (o.edgeReal) {
+          verdict.textContent = 'Spike on UltraEdge - OUT. Review lost';
+          verdict.className = 'drs-verdict out';
+          this.reviews--;
+          this.audio.play('groan', 0.7);
+          this.haptics.wicket();
+        } else {
+          verdict.textContent = 'No edge - decision overturned. NOT OUT';
+          verdict.className = 'drs-verdict notout';
+          this.score.wickets--;
+          o.wicket = false;
+          o.headline = 'NOT OUT';
+          o.detail = 'Overturned on review';
+          o.appeal = 'notout';
+          this.umpire.show('notout');
+          this.audio.play('cheer', 0.9);
+          this.hud.update(this.score, this.mode);
+          this.hud.banner('NOT OUT', 'Overturned on review', 'lime', false, 2);
+        }
+      }, DUR + 300),
+      window.setTimeout(() => {
+        this.endDrs();
+        this.timer = 0.6;
+      }, DUR + 2300),
+    );
   }
 
   private deliveryId = 0;
@@ -786,6 +893,7 @@ export class Game {
       } else if (this.dstate === 'hold') {
         this.timer -= dt;
         if (this.timer <= 0) {
+          this.endDrs();
           if (this.score.isOver) this.endGame();
           else this.beginBetween(this.settings.quickPlay ? CFG.timing.quickBetweenBalls : CFG.timing.betweenBalls);
         }
@@ -825,7 +933,7 @@ export class Game {
       if (this.appealCamT >= 0) {
         this.appealCamT -= dt;
         if (this.appealCamT < 0) {
-          _v.set(-1.5, 1.62, -18.4);
+          _v.set(1.4 * this.hand, 1.62, -17.9);
           this.cams.set('umpire', { duration: 0.45, anchor: _v, focus: new Vector3(0, 1.55, -CFG.world.pitchLength - 2.3) });
         }
       }
