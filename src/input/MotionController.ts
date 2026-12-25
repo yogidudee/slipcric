@@ -221,7 +221,8 @@ export class MotionController {
       return;
     }
 
-    const lat = (yaw * this.swingAxis[0] + roll * this.swingAxis[1]) * (this.settings.flipSwing ? -1 : 1);
+    // sign confirmed on a real iPhone: the ball must leave on the side the phone is swung to
+    const lat = -(yaw * this.swingAxis[0] + roll * this.swingAxis[1]) * (this.settings.flipSwing ? -1 : 1);
     if (speed < M.swingStartDps) {
       if (now - this.swing.t > 250) this.swLat = this.swFwd = this.swPeak = this.swUp = 0;
       return;
