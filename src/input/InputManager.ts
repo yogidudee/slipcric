@@ -25,6 +25,8 @@ export class InputManager {
   touchSensitivity = 1;
   /** when set, an external driver (dev autopilot / tests) owns the bat */
   override: { x: number; y: number } | null = null;
+  /** a swing has taken over the bat for this delivery */
+  sweeping = false;
   private hist: { t: number; x: number; y: number }[] = [];
 
   constructor(el: HTMLElement) {
@@ -41,6 +43,7 @@ export class InputManager {
 
   update(dt: number, cam: PerspectiveCamera) {
     const b = CFG.bat;
+    if (this.sweeping && !this.override) return;
     if (this.override) {
       this.target.x = this.override.x;
       this.target.y = this.override.y;

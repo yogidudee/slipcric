@@ -109,13 +109,66 @@ export class Striker {
     this.shadow.position.set(x, 0.011, z);
   }
 
-  /** @param grip world position of the hands on the bat handle */
-  update(dt: number, grip: Vector3) {
+  private yaw = 0;
+  private px = 0;
+  private pz = 0;
+  private crouch = 0;
+  private init = false;
+
+  /**
+   * The body is driven by the bat: it turns with the swing, steps and leans to stay behind
+   * the hands and bends at the waist for low balls, so the hands never leave the handle.
+   * @param grip  world position of the hands on the bat handle
+   * @param swing bat rotation about the hands (+ backlift, - follow-through)
+   */
+  update(dt: number, grip: Vector3, swing = 0) {
     this.t += dt;
+    const h = this.hand;
+    const k = Math.min(1, dt * 14);
+    // open the chest towards the bowler through the shot, close up a touch on the backlift
+    const open = swing < 0 ? Math.min(1, -swing / 1.4) : -Math.min(0.25, swing * 0.2);
+    const yawT = h * (Math.PI / 2 + open * 0.95);
+    // stand so the hands sit a comfortable distance in front of the chest
+    const reach = 0.36;
+    let tx = grip.x - Math.sin(yawT) * reach;
+    let tz = grip.z - Math.cos(yawT) * reach + 0.12;
+    const bx = -0.4 * h;
+    const bz = CFG.bat.planeZ + 0.12;
+    const dx = tx - bx;
+    const dz = tz - bz;
+    const d = Math.hypot(dx, dz);
+    const max = 0.75;
+    if (d > max) {
+      tx = bx + (dx / d) * max;
+      tz = bz + (dz / d) * max;
+    }
+    const crouchT = Math.max(-0.12, Math.min(0.55, (1.0 - grip.y) * 0.75));
+    if (!this.init) {
+      this.init = true;
+      this.yaw = yawT;
+      this.px = tx;
+      this.pz = tz;
+      this.crouch = crouchT;
+    }
+    this.yaw += (yawT - this.yaw) * k;
+    this.px += (tx - this.px) * k;
+    this.pz += (tz - this.pz) * k;
+    this.crouch += (crouchT - this.crouch) * k;
+    this.rig.root.position.set(this.px, 0, this.pz);
+    this.rig.root.rotation.y = this.yaw;
+    this.shadow.position.set(this.px, 0.011, this.pz);
+
     this.rig.blendTo(STANCE, Math.min(1, dt * 6));
-    // head turned down the pitch, a little breathing
-    this.rig.add('neck', 0, 1.15 * this.hand, 0);
-    this.rig.add('spine', Math.sin(this.t * 1.4) * 0.004);
+    this.rig.add('spine', this.crouch * 0.6 + Math.sin(this.t * 1.4) * 0.004);
+    this.rig.add('chest', this.crouch * 0.3);
+    this.rig.add('hipL', -this.crouch * 0.5);
+    this.rig.add('hipR', -this.crouch * 0.5);
+    this.rig.add('knL', this.crouch * 0.8);
+    this.rig.add('knR', this.crouch * 0.8);
+    this.rig.add('anL', -this.crouch * 0.3);
+    this.rig.add('anR', -this.crouch * 0.3);
+    // head stays on the bowler whatever the body does
+    this.rig.add('neck', -this.crouch * 0.5, (1.15 - open * 0.95) * h, 0);
     this.rig.apply();
     this.rig.reachHands(grip, 1, 0.05);
   }

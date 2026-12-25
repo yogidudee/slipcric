@@ -132,6 +132,11 @@ export const CFG = {
     swingFullDps: 650,
     /** a swing must have happened within this long (s) before the ball meets the bat */
     swingWindow: 0.45,
+    /** sweep timing: ideal time before contact to start the swing (s), the window that
+     *  still finds the middle, and how much further off before it is a clean miss */
+    sweepIdeal: 0.2,
+    sweepGrace: 0.07,
+    sweepSpan: 0.2,
   },
 
   camera: {

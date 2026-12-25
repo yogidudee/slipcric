@@ -421,6 +421,7 @@ export class Game {
 
   private startRunup() {
     this.dstate = 'runup';
+    this.deliveryId++;
     this.hud.hideCard();
     this.hud.hideBanner();
     this.bowler.startRunup(this.settings.quickPlay ? 2.0 : CFG.timing.runupDuration);
@@ -521,9 +522,16 @@ export class Game {
           this.haptics.weak();
         }
         const kind = e.kind;
-        if (kind === 'six' || kind === 'four' || kind === 'good' || kind === 'popup' || (kind === 'edge' && b.vel.z < 0)) {
-          _v.set(-1.3 * this.hand, 2.4, 2.9);
-          this.cams.set('follow', { duration: 0.55, anchor: _v, followK: kind === 'six' ? 0.2 : kind === 'popup' ? 0.05 : 0.5, ball: b.pos });
+        // stay behind the batsman so the stroke is seen; only a big hit gets a follow camera,
+        // and only once the bat has come through
+        if (kind === 'six' || kind === 'popup') {
+          const k = kind === 'six' ? 0.2 : 0.05;
+          const id = this.deliveryId;
+          setTimeout(() => {
+            if (id !== this.deliveryId || this.dstate !== 'live' || this.cams.mode !== 'first') return;
+            _v.set(-1.3 * this.hand, 2.4, 2.9);
+            this.cams.set('follow', { duration: 0.6, anchor: _v, followK: k, ball: b.pos });
+          }, 550);
         }
         break;
       }
@@ -647,8 +655,42 @@ export class Game {
   private swingIntent(): { dir: number; power: number } | null | undefined {
     const m = this.input.motion;
     if (this.input.override || this.input.scheme !== 'motion' || !this.settings.swingToHit || !m.hasGyro) return undefined;
+    if (this.sweep) return { dir: this.sweep.dir * this.hand, power: Math.max(0.5, m.swing.power) };
     if (performance.now() - m.swing.t > CFG.motion.swingWindow * 1000) return null;
     return { dir: m.swing.dir * this.hand, power: m.swing.power };
+  }
+
+  private deliveryId = 0;
+  private sweep: { dir: number; off: number } | null = null;
+
+  /**
+   * A swing of the phone sweeps the bat across to the ball. Where on the blade the ball
+   * lands is down to timing: swing on time and it is middled, swing early and the bat is
+   * already past it, swing late and it has not arrived - both end up on an edge or a miss.
+   */
+  private updateSweep(dt: number) {
+    const sim = this.sim;
+    const m = this.input.motion;
+    const on = !this.input.override && this.input.scheme === 'motion' && this.settings.swingToHit && m.hasGyro;
+    if (!on || this.dstate === 'between' || this.dstate === 'runup') {
+      this.sweep = null;
+      this.input.sweeping = false;
+      return;
+    }
+    const flying = this.dstate === 'live' && sim.phase === 'flight' && !sim.missed;
+    if (flying && !this.sweep && performance.now() - m.swing.t < 120 && sim.timeToContact < 0.7) {
+      const M = CFG.motion;
+      const err = sim.timeToContact - M.sweepIdeal;
+      const k = err > 0 ? clamp((err - M.sweepGrace) / M.sweepSpan, 0, 1.4) : -clamp((-err - M.sweepGrace) / M.sweepSpan, 0, 1.4);
+      const dir = Math.abs(m.swing.dir) < 0.15 ? this.hand : Math.sign(m.swing.dir);
+      this.sweep = { dir: m.swing.dir, off: dir * k * (CFG.bat.halfWidth + 0.03) };
+      this.input.sweeping = true;
+    }
+    if (flying && this.sweep && sim.predictArrival(this.arrival)) {
+      const t = this.input.target;
+      t.x = damp(t.x, this.arrival.x + this.sweep.off, 30, dt);
+      t.y = damp(t.y, clamp(this.arrival.y, CFG.bat.minY, CFG.bat.maxY), 30, dt);
+    }
   }
 
   private computeSwing(dtScaled: number): number {
@@ -718,6 +760,7 @@ export class Game {
     if (playing) {
       this.autopilot();
       this.input.update(dt, this.cams.camera);
+      this.updateSweep(dt);
       sim.setBatTarget(this.input.target.x, this.input.target.y);
 
       // ---- delivery state machine
@@ -828,7 +871,7 @@ export class Game {
     this.liftVis = damp(this.liftVis, lift, 18, dt);
     this.rollVis = damp(this.rollVis, roll, 18, dt);
     this.bat.update(sim.pose, Math.max(this.swing, this.liftVis) + Math.min(0, this.swing), this.twist, this.hand, this.cams.eye, this.rollVis);
-    this.striker.update(adt, this.bat.gripWorld(this.grip));
+    this.striker.update(adt, this.bat.gripWorld(this.grip), this.swing);
     const aids = this.mode.aids && playing;
     this.bat.sweetViz.visible = (aids && this.settings.showSweet) || dev.showSweet;
     this.bat.sweetViz.scale.setScalar(sim.assist);
