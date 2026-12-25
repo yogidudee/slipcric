@@ -151,3 +151,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .drs canvas { width: 100%; height: auto; display: block; border-radius: 8px; background: #050912; }
 .drs-verdict { margin-top: 10px; text-align: center; font: italic 900 20px/1.1 inherit; font-family: inherit; text-transform: uppercase; }
 .drs-verdict.out { color: #ff4d5e; } .drs-verdict.notout { color: var(--lime); }
+
+.calib-read { font: italic 900 34px/1 inherit; font-family: inherit; color: var(--lime); text-align: center; margin: 14px 0 6px; letter-spacing: 1px; }
+.calib-redo { display: block; margin: 0 auto 10px; background: none; border: 1px solid rgba(255,255,255,0.25); color: #fff; border-radius: 10px; padding: 8px 16px; font: 700 12px/1 inherit; font-family: inherit; letter-spacing: 1px; text-transform: uppercase; pointer-events: auto; }
+.calib-redo.hidden, .calib-read.hidden { display: none; }

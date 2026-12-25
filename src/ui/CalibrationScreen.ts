@@ -75,41 +75,51 @@ export class CalibrationScreen {
     tick();
   }
 
-  /** one sample swing so "right" means the player's own right, however they hold the phone */
-  private learn() {
+  /** two sample swings - right, then left - so direction is the player's own, not a guess */
+  private learn(retry = false) {
     const m = this.input.motion;
     if (!m.hasGyro) return this.test();
-    $('calib-title').textContent = 'Swing to the RIGHT';
-    $('calib-text').textContent = 'Hold the phone like your bat and play one shot to your right-hand side. The game learns your swing from it, so left and right always match what you do.';
     show($('calib-progress'), false);
-    const go = $('calib-go');
-    show(go, true);
-    go.querySelector('b')!.textContent = 'Skip';
-    const skip = (e: Event) => {
-      e.stopImmediatePropagation();
-      go.removeEventListener('click', skip, true);
-      m.cancelLearn();
-      this.test();
-    };
-    go.addEventListener('click', skip, true);
-    m.learnSwing(() => {
-      go.removeEventListener('click', skip, true);
+    show($('calib-go'), false);
+    const ask = (title: string, text: string) =>
+      new Promise<[number, number, number]>((res) => {
+        $('calib-title').textContent = title;
+        $('calib-text').textContent = text;
+        m.learnSwing(res);
+      });
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      const right = await ask(
+        'Swing to the RIGHT',
+        (retry ? 'Those two looked the same - try again. ' : '') + 'Hold the phone like your bat and play one proper shot to your RIGHT.',
+      );
       $('calib-title').textContent = 'Got it';
-      setTimeout(() => this.test(), 500);
-    });
+      await pause(700);
+      const left = await ask('Now swing to the LEFT', 'Same again, but play the shot to your LEFT.');
+      if (!m.setSwingSamples(right, left)) return this.learn(true);
+      $('calib-title').textContent = 'Got it';
+      await pause(500);
+      this.test();
+    })();
   }
 
   /** short live test so the player can feel the mapping before the first ball */
   private test() {
     const m = this.input.motion;
     $('calib-title').textContent = 'Calibrated';
-    $('calib-text').textContent = 'Tilt gently: the dot is your bat. Small wrist movements are enough. You can recalibrate any time from the corner of the screen.';
+    $('calib-text').textContent = m.hasGyro ? 'Try a few swings: the word below is how the game reads each one. If it shows the wrong side, tap Redo swings.' : 'Tilt gently: the dot is your bat. You can recalibrate any time from the corner of the screen.';
     show($('calib-progress'), false);
     show($('calib-test'), true);
     show($('calib-go'), true);
     $('calib-go').querySelector('b')!.textContent = 'Start batting';
     const dot = $('calib-dot');
+    const read = $('calib-read');
+    const redo = $('calib-redo');
+    show(read, m.hasGyro);
+    show(redo, m.hasGyro);
+    read.textContent = '—';
     const loop = () => {
+      if (performance.now() - m.swing.t < 900) read.textContent = m.describeSwing();
       dot.style.transform = `translate(${m.u * 52}px, ${-m.v * 26}px)`;
       this.raf = requestAnimationFrame(loop);
     };
@@ -123,10 +133,21 @@ export class CalibrationScreen {
       this.finish(true);
     };
     go.addEventListener('click', start, true);
+    redo.onclick = () => {
+      go.removeEventListener('click', start, true);
+      cancelAnimationFrame(this.raf);
+      show($('calib-test'), false);
+      show(read, false);
+      show(redo, false);
+      this.learn();
+    };
   }
 
   private finish(usedMotion: boolean) {
     cancelAnimationFrame(this.raf);
+    this.input.motion.cancelLearn();
+    show($('calib-read'), false);
+    show($('calib-redo'), false);
     show($('calib'), false);
     const d = this.done;
     this.done = null;

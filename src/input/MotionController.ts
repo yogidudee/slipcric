@@ -47,8 +47,11 @@ export class MotionController {
   constructor() {
     this.status = this.detect();
     try {
-      const a = JSON.parse(localStorage.getItem('sweetspot.swingAxis') || 'null');
-      if (Array.isArray(a) && a.length === 2 && a.every((v) => typeof v === 'number' && isFinite(v))) this.swingAxis = [a[0], a[1]];
+      const a = JSON.parse(localStorage.getItem('sweetspot.swingAxis3') || 'null');
+      if (Array.isArray(a) && a.length === 3 && a.every((v) => typeof v === 'number' && isFinite(v))) {
+        this.swingAxis = [a[0], a[1], a[2]];
+        this.swingLearned = true;
+      }
     } catch {
       /* keep the default */
     }
@@ -150,22 +153,41 @@ export class MotionController {
   }
 
   /**
-   * The player's own "swing to the right", learned during calibration, as weights on
-   * (turn about the vertical, roll about the line to the player). Default: both count.
+   * "Right minus left" in (yaw, roll, pitch), learned from the player's own two sample
+   * swings during calibration. Nothing about sensor sign conventions is assumed.
    */
-  swingAxis: [number, number] = [0.7071, 0.7071];
-  private learning: (() => void) | null = null;
-  private learnSum = [0, 0];
+  swingAxis: [number, number, number] = [0.7071, 0.7071, 0];
+  swingLearned = false;
+  private learning: ((v: [number, number, number]) => void) | null = null;
+  private learnSum = [0, 0, 0];
   private learnQuiet = 0;
 
-  /** ask for one sample swing to the right; onDone fires when it has been captured */
-  learnSwing(onDone: () => void) {
+  /** capture one swing; onDone receives its speed-weighted rotation (yaw, roll, pitch) */
+  learnSwing(onDone: (v: [number, number, number]) => void) {
     this.learning = onDone;
-    this.learnSum[0] = this.learnSum[1] = 0;
+    this.learnSum[0] = this.learnSum[1] = this.learnSum[2] = 0;
     this.learnQuiet = 0;
   }
   cancelLearn() {
     this.learning = null;
+  }
+  /** @returns false when the two swings were too alike to tell apart */
+  setSwingSamples(right: [number, number, number], left: [number, number, number]): boolean {
+    const d = [right[0] - left[0], right[1] - left[1], right[2] - left[2]];
+    const n = Math.hypot(d[0], d[1], d[2]);
+    const nr = Math.hypot(right[0], right[1], right[2]);
+    const nl = Math.hypot(left[0], left[1], left[2]);
+    if (n < 0.6 * Math.max(nr, nl)) return false;
+    this.swingAxis = [d[0] / n, d[1] / n, d[2] / n];
+    this.swingLearned = true;
+    try { localStorage.setItem('sweetspot.swingAxis3', JSON.stringify(this.swingAxis)); } catch { /* private mode */ }
+    return true;
+  }
+  /** how the game reads the most recent swing */
+  describeSwing(): string {
+    const w = this.swing;
+    if (w.scoop) return 'SCOOP';
+    return w.dir > 0.3 ? 'RIGHT' : w.dir < -0.3 ? 'LEFT' : 'STRAIGHT';
   }
 
   /**
@@ -206,23 +228,21 @@ export class MotionController {
         // weighted by speed so the stroke itself outweighs the take-back before it
         this.learnSum[0] += yaw * speed * dt;
         this.learnSum[1] += roll * speed * dt;
+        this.learnSum[2] += pitch * speed * dt;
         this.learnQuiet = 0;
-      } else if (Math.hypot(this.learnSum[0], this.learnSum[1]) > 2500) {
+      } else if (Math.hypot(this.learnSum[0], this.learnSum[1], this.learnSum[2]) > 2500) {
         this.learnQuiet += dt;
-        if (this.learnQuiet > 0.2) {
-          const n = Math.hypot(this.learnSum[0], this.learnSum[1]);
-          this.swingAxis = [this.learnSum[0] / n, this.learnSum[1] / n];
-          try { localStorage.setItem('sweetspot.swingAxis', JSON.stringify(this.swingAxis)); } catch { /* private mode */ }
+        if (this.learnQuiet > 0.25) {
           const done = this.learning;
           this.learning = null;
-          done();
+          done([this.learnSum[0], this.learnSum[1], this.learnSum[2]]);
         }
       }
       return;
     }
 
-    // sign confirmed on a real iPhone: the ball must leave on the side the phone is swung to
-    const lat = -(yaw * this.swingAxis[0] + roll * this.swingAxis[1]) * (this.settings.flipSwing ? -1 : 1);
+    const ax = this.swingAxis;
+    const lat = (yaw * ax[0] + roll * ax[1] + pitch * ax[2]) * (this.settings.flipSwing ? -1 : 1);
     if (speed < M.swingStartDps) {
       if (now - this.swing.t > 250) this.swLat = this.swFwd = this.swPeak = this.swUp = 0;
       return;
