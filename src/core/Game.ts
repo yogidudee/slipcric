@@ -684,7 +684,7 @@ export class Game {
     if (flying && !this.sweep && performance.now() - m.swing.t < 120 && sim.timeToContact < 0.7) {
       const M = CFG.motion;
       const err = sim.timeToContact - M.sweepIdeal;
-      const k = err > 0 ? clamp((err - M.sweepGrace) / M.sweepSpan, 0, 1.4) : -clamp((-err - M.sweepGrace) / M.sweepSpan, 0, 1.4);
+      const k = err > 0 ? clamp((err - M.sweepGrace) / M.sweepSpan, 0, 1) : -clamp((-err - M.sweepGrace) / M.sweepSpan, 0, 1);
       const dir = Math.abs(m.swing.dir) < 0.15 ? this.hand : Math.sign(m.swing.dir);
       this.sweep = { dir: m.swing.dir, off: dir * k * (CFG.bat.halfWidth + 0.03) };
       this.input.sweeping = true;

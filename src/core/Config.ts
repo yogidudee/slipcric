@@ -22,14 +22,14 @@ export const CFG = {
   },
 
   bat: {
-    halfWidth: 0.07, // gameplay blade: a little wider than a real 10.8 cm bat so tilt control is fair
+    halfWidth: 0.058, // gameplay blade: a little wider than a real 10.8 cm bat so tilt control is fair
     bladeLength: 0.56,
     handleLength: 0.29,
     handleRadius: 0.017,
     /** distance of the sweet-spot centre above the toe */
     sweetY: 0.19,
     /** elliptical sweet-spot model: semi-axes at which normalised distance e = 1 */
-    sweetAx: 0.07,
+    sweetAx: 0.058,
     sweetByUp: 0.2,
     sweetByDown: 0.13,
     /** quality = 100 * (1 - falloff * e^2) */
@@ -135,14 +135,14 @@ export const CFG = {
     /** sweep timing: ideal time before contact to start the swing (s), the window that
      *  still finds the middle, and how much further off before it is a clean miss */
     sweepIdeal: 0.2,
-    sweepGrace: 0.07,
-    sweepSpan: 0.2,
+    sweepGrace: 0.04,
+    sweepSpan: 0.15,
   },
 
   camera: {
     fov: 52,
-    eye: [0.55, 2.0, 3.3] as [number, number, number], // x is multiplied by hand
-    pitchDeg: -9,
+    eye: [0.5, 1.85, 2.6] as [number, number, number], // x is multiplied by hand
+    pitchDeg: -10,
     transition: 0.4,
   },
 

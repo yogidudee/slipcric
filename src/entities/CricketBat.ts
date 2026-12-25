@@ -107,9 +107,9 @@ function buildBladeGeometry(): BufferGeometry {
 function paintWood(g: CanvasRenderingContext2D, x0: number, w: number, h: number, seed: number) {
   const rnd = prand(seed);
   const grd = g.createLinearGradient(x0, 0, x0 + w, 0);
-  grd.addColorStop(0, '#d9c08a');
-  grd.addColorStop(0.5, '#ecdbb0');
-  grd.addColorStop(1, '#dcc491');
+  grd.addColorStop(0, '#c9a567');
+  grd.addColorStop(0.5, '#e2c68c');
+  grd.addColorStop(1, '#cdaa6d');
   g.fillStyle = grd;
   g.fillRect(x0, 0, w, h);
   // straight English-willow grain: 8-11 lines running the length of the blade
@@ -209,6 +209,18 @@ function buildBatTexture() {
   sg.addColorStop(1, 'rgba(60,40,15,0.28)');
   g.fillStyle = sg;
   g.fillRect(half, 0, half, H);
+  // bold decal down the back: this is the side the behind-the-batsman camera sees
+  g.fillStyle = '#0c1a33';
+  g.beginPath();
+  g.moveTo(bx - 26, yOf(0.9)); g.lineTo(bx + 26, yOf(0.9)); g.lineTo(bx + 44, yOf(0.3)); g.lineTo(bx, yOf(0.16)); g.lineTo(bx - 44, yOf(0.3));
+  g.fill();
+  g.fillStyle = '#c8f31d';
+  g.beginPath();
+  g.moveTo(bx - 10, yOf(0.88)); g.lineTo(bx + 10, yOf(0.88)); g.lineTo(bx + 20, yOf(0.34)); g.lineTo(bx, yOf(0.24)); g.lineTo(bx - 20, yOf(0.34));
+  g.fill();
+  g.fillStyle = '#c8f31d';
+  g.fillRect(half, yOf(0.045), half, 14); // toe guard stripe
+  g.fillRect(0, yOf(0.045), half, 14);
   sticker(bx, yOf(0.72), 118, 120);
   g.fillStyle = '#0c1a33';
   g.font = 'italic 800 15px system-ui, sans-serif';
@@ -310,7 +322,7 @@ export class CricketBat {
     this.swing.add(this.model);
     this.model.position.y = -B.pivotLocalY;
 
-    this.bladeMat = new MeshStandardMaterial({ map: buildBatTexture(), roughness: 0.62, metalness: 0, side: DoubleSide });
+    this.bladeMat = new MeshStandardMaterial({ map: buildBatTexture(), roughness: 0.42, metalness: 0, side: DoubleSide });
     const blade = new Mesh(buildBladeGeometry(), this.bladeMat);
     blade.castShadow = true;
     this.model.add(blade);
