@@ -1,0 +1,825 @@
+import { ACESFilmicToneMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh } from 'three';
+import { CFG, Hand } from './Config';
+import { DeliverySim, Outcome, SimEvent } from './DeliverySim';
+import { AppState, DeliveryState } from './GameState';
+import { clamp, damp, smoothstep } from './Rng';
+import { CameraManager } from '../camera/CameraManager';
+import { InputManager } from '../input/InputManager';
+import { CricketBat } from '../entities/CricketBat';
+import { CricketBall } from '../entities/CricketBall';
+import { Stumps } from '../entities/Stumps';
+import { Bowler } from '../entities/Bowler';
+import { Fielder, blobShadow } from '../entities/Fielder';
+import { NonStriker, Umpire } from '../entities/Officials';
+import { Stadium } from '../environment/Stadium';
+import { createSkyTexture } from '../environment/Sky';
+import { LightRig, createLighting } from '../environment/Lighting';
+import { DeliverySpec, generateDelivery } from '../physics/DeliveryGenerator';
+import { createStumps } from '../physics/WicketPhysics';
+import { AudioManager } from '../systems/AudioManager';
+import { HapticsManager } from '../systems/HapticsManager';
+import { PerformanceManager, QUALITY, Quality } from '../systems/PerformanceManager';
+import { ReplaySystem } from '../systems/ReplaySystem';
+import { ScoringSystem } from '../systems/ScoringSystem';
+import { Bests, Settings, loadBests, loadSettings, save } from '../systems/Storage';
+import { DeliveryPlan } from '../systems/DifficultySystem';
+import { GameMode, MODES, ModeId, resetDifficulty } from '../modes/Modes';
+import { Scoreboard } from '../ui/Scoreboard';
+import { MainMenu } from '../ui/MainMenu';
+import { CalibrationScreen } from '../ui/CalibrationScreen';
+import { SettingsScreen } from '../ui/Settings';
+import { ResultsScreen } from '../ui/ResultsScreen';
+import { $, onTap, show } from '../ui/dom';
+import { DebugPanel } from '../debug/DebugPanel';
+import { createArrivalMarker } from '../debug/PhysicsVisualizer';
+
+const H = 1 / CFG.timing.physicsHz;
+const _v = new Vector3();
+const _aim = { x: 0, y: 0 };
+
+export class Game {
+  renderer: WebGLRenderer;
+  scene = new Scene();
+  cams = new CameraManager();
+  input: InputManager;
+  sim: DeliverySim;
+  score = new ScoringSystem();
+  settings: Settings = loadSettings();
+  bests: Bests = loadBests();
+  audio = new AudioManager();
+  haptics = new HapticsManager();
+  perf: PerformanceManager;
+  stadium: Stadium;
+  lights: LightRig;
+  bat = new CricketBat();
+  ball = new CricketBall();
+  stumpsNear = new Stumps(0);
+  stumpsFar = new Stumps(-CFG.world.pitchLength);
+  private farState = createStumps(-CFG.world.pitchLength);
+  bowler = new Bowler();
+  bowlerShadow = blobShadow(1.2);
+  fielders: Fielder[] = [];
+  umpire = new Umpire();
+  nonStriker: NonStriker;
+  replay = new ReplaySystem();
+  marker = createArrivalMarker();
+  hud = new Scoreboard();
+  menu: MainMenu;
+  calib: CalibrationScreen;
+  settingsUi: SettingsScreen;
+  results: ResultsScreen;
+  dev: DebugPanel;
+
+  state: AppState = 'menu';
+  dstate: DeliveryState = 'between';
+  mode: GameMode = MODES.practice;
+  hand: Hand = 1;
+  swing = 0;
+  arrival = { x: 0, y: 0, t: 0 };
+  private plan: DeliveryPlan | null = null;
+  private spec: DeliverySpec | null = null;
+  private timer = 0;
+  private acc = 0;
+  private evIdx = 0;
+  private postReal = 0;
+  private followT = 0;
+  private slowValue = 1;
+  private slowTimer = 0;
+  private shownHeadline = '';
+  private appealCamT = -1;
+  private skipping = false;
+  private twist = 0;
+  private bounceCount = 0;
+  private stepPhase = 0;
+  private pausedFrom: AppState = 'play';
+  private time = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    const params = new URLSearchParams(location.search);
+    const q = params.get('quality') as Quality | null;
+    if (q && QUALITY[q]) this.settings.quality = q;
+    const quality = this.settings.quality;
+
+    this.renderer = new WebGLRenderer({ canvas, antialias: QUALITY[quality].antialias, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.shadowMap.enabled = QUALITY[quality].shadow > 0;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.perf = new PerformanceManager(this.renderer, quality);
+
+    // sky doubles as background and image-based lighting
+    const sky = createSkyTexture();
+    this.scene.background = sky;
+    const pmrem = new PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromEquirectangular(sky).texture;
+    (this.scene as any).environmentIntensity = 0.55;
+    pmrem.dispose();
+
+    this.lights = createLighting(this.scene);
+    this.lights.setShadows(QUALITY[quality].shadow);
+    this.stadium = new Stadium(this.scene, { crowdInstances: QUALITY[quality].crowd });
+
+    const seed = Number(params.get('seed') ?? NaN);
+    this.sim = new DeliverySim(Number.isFinite(seed) ? seed : (Date.now() ^ (Math.random() * 1e9)) >>> 0);
+
+    this.scene.add(this.bat.root, this.bat.arms, this.ball.group, this.stumpsNear.group, this.stumpsFar.group, this.replay.line, this.marker);
+    this.scene.add(this.bowler.rig.root, this.bowlerShadow, this.umpire.rig.root, this.umpire.shadow);
+    this.nonStriker = new NonStriker(1);
+    this.scene.add(this.nonStriker.rig.root, this.nonStriker.shadow);
+    this.sim.fielders.forEach((f, i) => {
+      if (f.role === 'bowler') return;
+      const v = new Fielder(f, i);
+      this.fielders.push(v);
+      this.scene.add(v.rig.root, v.shadow);
+    });
+    this.stumpsFar.sync(this.farState);
+
+    this.input = new InputManager(canvas);
+    this.menu = new MainMenu((m) => this.requestPlay(m), () => this.settingsUi.open());
+    this.calib = new CalibrationScreen(this.input);
+    this.settingsUi = new SettingsScreen(this.settings, (k) => this.applySetting(k));
+    this.results = new ResultsScreen(() => this.startMode(this.mode.id), () => this.toMenu());
+    this.dev = new DebugPanel(this);
+    if (params.get('dev')) this.dev.toggle(true);
+    this.bindUi(canvas);
+    this.applyAllSettings();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.state === 'play') this.pause();
+    });
+    this.toMenu();
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  private resolveScheme() {
+    const s = this.settings.control;
+    const m = this.input.motion;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if ((s === 'motion' || s === 'auto') && m.status === 'active' && m.calibration.calibrated) this.input.scheme = 'motion';
+    else if (s === 'mouse') this.input.scheme = 'mouse';
+    else if (s === 'touch') this.input.scheme = 'touch';
+    else this.input.scheme = coarse ? 'touch' : 'mouse';
+    $('calib-label').textContent = this.input.scheme === 'motion' ? 'Recalibrate' : coarse ? 'Motion' : 'Centre bat';
+  }
+
+  private controlLabel() {
+    return this.input.scheme === 'motion' ? 'Motion controls' : this.input.scheme === 'touch' ? 'Touch-drag controls' : 'Mouse / keyboard controls';
+  }
+
+  applyAllSettings() {
+    for (const k of ['leftHanded', 'sensitivity', 'sound', 'haptics', 'assist', 'control'] as (keyof Settings)[]) this.applySetting(k, false);
+  }
+
+  applySetting(key: keyof Settings, persist = true) {
+    const s = this.settings;
+    switch (key) {
+      case 'leftHanded': {
+        this.hand = s.leftHanded ? -1 : 1;
+        this.sim.setHand(this.hand);
+        this.cams.setHand(this.hand);
+        this.input.hand = this.hand;
+        this.input.recenter();
+        this.nonStriker.place(this.hand);
+        if (this.sim.phase === 'idle' || this.sim.phase === 'dead') this.sim.prepare(this.plan?.speedKmh ?? 90);
+        break;
+      }
+      case 'sensitivity':
+      case 'deadZone':
+      case 'invertY':
+        this.input.motion.settings.sensitivity = s.sensitivity;
+        this.input.motion.settings.deadZone = s.deadZone;
+        this.input.motion.settings.invertY = s.invertY;
+        this.input.touchSensitivity = s.sensitivity;
+        break;
+      case 'sound':
+      case 'volume':
+        this.audio.setVolume(s.volume, s.sound);
+        break;
+      case 'haptics':
+        this.haptics.enabled = s.haptics;
+        break;
+      case 'assist':
+        this.sim.assist = s.assist ? CFG.bat.assistScale : 1;
+        break;
+      case 'control':
+        this.resolveScheme();
+        break;
+      case 'quality':
+        this.perf.setQuality(s.quality);
+        this.lights.setShadows(QUALITY[s.quality].shadow);
+        this.renderer.shadowMap.enabled = QUALITY[s.quality].shadow > 0;
+        break;
+    }
+    if (persist) save(this.settings, this.bests);
+  }
+
+  // ---------------------------------------------------------------- ui wiring
+
+  private bindUi(canvas: HTMLCanvasElement) {
+    onTap($('btn-pause'), () => this.pause());
+    onTap($('btn-settings'), () => {
+      this.pause(true);
+      this.settingsUi.open(() => this.resume());
+    });
+    onTap($('pause-resume'), () => this.resume());
+    onTap($('pause-restart'), () => {
+      show($('pause'), false);
+      this.audio.suspend(false);
+      this.startMode(this.mode.id);
+    });
+    onTap($('pause-settings'), () => {
+      show($('pause'), false);
+      this.settingsUi.open(() => show($('pause'), true));
+    });
+    onTap($('pause-quit'), () => {
+      show($('pause'), false);
+      this.audio.suspend(false);
+      this.finishOrMenu();
+    });
+    onTap($('btn-calibrate'), () => this.recalibrate());
+    canvas.addEventListener('click', () => this.onTapScreen());
+    window.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') this.onTapScreen();
+      if (e.key === 'Escape') {
+        if (this.settingsUi.isOpen) this.settingsUi.close();
+        else if (this.state === 'play') this.pause();
+        else if (this.state === 'paused') this.resume();
+      }
+    });
+  }
+
+  private onTapScreen() {
+    if (this.state !== 'play') return;
+    if (this.dstate === 'live' && (this.sim.contact || this.sim.missed) && this.postReal > 0.45) {
+      this.skipping = true;
+      this.sim.fastForward();
+    } else if (this.dstate === 'hold' && this.timer < this.holdTime() - 0.35) this.timer = 0;
+  }
+
+  private recalibrate() {
+    const m = this.input.motion;
+    this.haptics.tap();
+    if (this.input.scheme === 'motion') {
+      this.hud.toast('Hold still…', 1);
+      m.calibrate(() => this.hud.toast('Calibrated'));
+      return;
+    }
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse && m.status !== 'unsupported') {
+      // permission recovery / first-time enable from inside a game
+      const from = this.state;
+      if (from === 'play') this.pause(true);
+      this.calib.open(() => {
+        this.resolveScheme();
+        if (from === 'play') this.resume();
+      });
+      return;
+    }
+    this.input.recenter();
+    this.hud.toast('Bat centred');
+  }
+
+  // ---------------------------------------------------------------- flow
+
+  toMenu() {
+    this.state = 'menu';
+    this.hud.showHud(false);
+    this.hud.hideCard();
+    this.results.hide();
+    this.resolveScheme();
+    this.menu.show(true, this.bests, this.controlLabel());
+    this.cams.set('menu', { duration: 1.2 });
+    this.bowler.toMark();
+    this.sim.prepare(90);
+    this.input.override = null;
+    this.input.recenter();
+    this.stadium.setScreen('SWEET SPOT', 'MATCH DAY', `BEST ${Math.max(this.bests.challenge, this.bests.survivalRuns)}`);
+    this.audio.setCrowdLevel(0.18);
+  }
+
+  private requestPlay(id: ModeId) {
+    this.audio.unlock();
+    this.audio.play('ui', 0.6);
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse) this.goImmersive();
+    const m = this.input.motion;
+    const want = this.settings.control === 'motion' || (this.settings.control === 'auto' && coarse && m.status !== 'unsupported' && m.status !== 'denied');
+    const ready = m.status === 'active' && m.calibration.calibrated;
+    if (want && !ready) {
+      this.state = 'calibrate';
+      this.menu.show(false);
+      this.calib.open(() => {
+        this.resolveScheme();
+        this.startMode(id);
+      });
+      return;
+    }
+    this.startMode(id);
+  }
+
+  private goImmersive() {
+    try {
+      const el = document.documentElement as any;
+      const p = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.();
+      Promise.resolve(p)
+        .then(() => (screen.orientation as any)?.lock?.('landscape'))
+        .catch(() => {});
+    } catch {
+      /* not supported (iPhone Safari): the rotate prompt handles it */
+    }
+  }
+
+  startMode(id: ModeId) {
+    this.mode = MODES[id];
+    this.state = 'play';
+    this.menu.show(false);
+    this.results.hide();
+    show($('pause'), false);
+    this.score.reset(this.mode.maxBalls, this.mode.maxWickets);
+    resetDifficulty();
+    this.resolveScheme();
+    this.input.recenter();
+    this.hud.showHud(true);
+    this.hud.hideCard();
+    this.hud.update(this.score, this.mode);
+    this.hud.speed(0, null);
+    this.cams.set('first', { duration: 0.9 });
+    this.updateScreen();
+    this.beginBetween(1.1);
+    const hint = this.input.scheme === 'motion' ? 'Tilt your phone to move the bat' : this.input.scheme === 'touch' ? 'Drag anywhere to move the bat' : 'Move the mouse to position the bat';
+    this.hud.toast(hint, 3);
+  }
+
+  private finishOrMenu() {
+    if (this.score.balls > 0 && this.mode.id === 'practice') this.endGame();
+    else this.toMenu();
+  }
+
+  pause(silent = false) {
+    if (this.state !== 'play') return;
+    this.pausedFrom = this.state;
+    this.state = 'paused';
+    this.audio.suspend(true);
+    if (!silent) show($('pause'), true);
+  }
+
+  resume() {
+    if (this.state !== 'paused') return;
+    show($('pause'), false);
+    this.state = 'play';
+    this.audio.suspend(false);
+  }
+
+  private holdTime() {
+    return this.settings.quickPlay ? CFG.timing.quickResultHold : CFG.timing.resultHold;
+  }
+
+  private beginBetween(t: number) {
+    this.dstate = 'between';
+    this.timer = t;
+    const dev = this.dev;
+    if (dev.seed != null) this.sim.rng.setSeed(dev.seed);
+    const plan = this.mode.next(this.sim.rng, this.score, this.settings);
+    if (dev.forceType) plan.type = dev.forceType as any;
+    if (dev.forceSpeed) plan.speedKmh = dev.forceSpeed;
+    this.plan = plan;
+    this.sim.prepare(plan.speedKmh);
+    this.bowler.toMark();
+    this.ball.resetSeam();
+    this.replay.clear();
+    this.evIdx = 0;
+    this.postReal = 0;
+    this.followT = 0;
+    this.shownHeadline = '';
+    this.appealCamT = -1;
+    this.skipping = false;
+    this.slowTimer = 0;
+    this.bounceCount = 0;
+    this.umpire.signal = 'none';
+    this.cams.set('first', { duration: 0.55 });
+    this.hud.skipHint(false);
+    this.audio.setCrowdLevel(0.2);
+  }
+
+  /** developer: throw the current ball away and bowl it again */
+  resetDelivery() {
+    if (this.state !== 'play') return;
+    this.beginBetween(0.3);
+  }
+
+  private startRunup() {
+    this.dstate = 'runup';
+    this.hud.hideCard();
+    this.hud.hideBanner();
+    this.bowler.startRunup(this.settings.quickPlay ? 2.0 : CFG.timing.runupDuration);
+    this.audio.setCrowdLevel(0.3);
+  }
+
+  private release() {
+    const plan = this.plan!;
+    const hand = this.bowler.getHand(_v);
+    const spec = generateDelivery({ type: plan.type, speedKmh: plan.speedKmh, hand: this.hand, rng: this.sim.rng, release: hand, seam: plan.seam, swingScale: plan.swingScale });
+    this.spec = spec;
+    this.sim.release(spec);
+    this.dstate = 'live';
+    this.acc = 0;
+    this.hud.speed(spec.speedKmh, spec.type);
+  }
+
+  private endGame() {
+    this.state = 'results';
+    this.hud.showHud(false);
+    let best = 0;
+    let isNew = false;
+    if (this.mode.id === 'challenge') {
+      isNew = this.score.runs > this.bests.challenge;
+      this.bests.challenge = Math.max(this.bests.challenge, this.score.runs);
+      best = this.bests.challenge;
+    } else if (this.mode.id === 'survival') {
+      isNew = this.score.runs > this.bests.survivalRuns;
+      this.bests.survivalRuns = Math.max(this.bests.survivalRuns, this.score.runs);
+      this.bests.survivalBalls = Math.max(this.bests.survivalBalls, this.score.balls);
+      best = this.bests.survivalRuns;
+    }
+    save(this.settings, this.bests);
+    this.results.open(this.score, this.mode, best, isNew && this.score.runs > 0);
+    this.cams.set('menu', { duration: 1.5 });
+    if (isNew && this.score.runs > 0) {
+      this.audio.play('roar', 0.7);
+      this.stadium.cheer(1);
+    }
+  }
+
+  private updateScreen() {
+    const s = this.score;
+    this.stadium.setScreen(this.mode.title.toUpperCase(), `${s.runs}/${s.wickets}`, `${s.balls} BALLS  ·  ${s.sixes}×6  ${s.fours}×4`);
+  }
+
+  // ---------------------------------------------------------------- events
+
+  private setSlow(v: number, realSeconds: number) {
+    this.slowValue = v;
+    this.slowTimer = realSeconds;
+  }
+
+  private handleEvents() {
+    const evs = this.sim.events;
+    for (; this.evIdx < evs.length; this.evIdx++) {
+      const e = evs[this.evIdx];
+      if (this.skipping && e.type !== 'dead') continue;
+      this.onEvent(e);
+    }
+  }
+
+  private onEvent(e: SimEvent) {
+    const sim = this.sim;
+    const b = sim.ball;
+    const pan = clamp(b.pos.x * 0.25, -1, 1);
+    switch (e.type) {
+      case 'bounce':
+        if (this.bounceCount++ < 4) this.audio.play('bounce', clamp(e.speed / 30, 0.15, 0.9) * (e.pitch ? 1 : 0.6), pan);
+        break;
+      case 'contact': {
+        this.followT = 0;
+        if (e.edge) {
+          this.audio.play('edge', e.feather ? 0.45 : 0.9, pan, e.feather ? 1.2 : 1);
+          if (e.feather) this.haptics.feather();
+          else this.haptics.edge();
+          const name = e.feather ? 'FAINT EDGE' : `${e.edge.toUpperCase()} EDGE`;
+          this.hud.banner(name, '', 'white', true, 1.1);
+          this.shownHeadline = name;
+        } else if (e.quality >= CFG.contact.six) {
+          this.audio.play('bat_middle', 1, pan);
+          this.haptics.middle();
+          this.setSlow(0.06, 0.07);
+          this.hud.banner('PERFECT MIDDLE', '', 'lime', true, 1.0);
+        } else if (e.quality >= CFG.contact.four) {
+          this.audio.play('bat_middle', 0.8, pan, 1.12);
+          this.haptics.good();
+        } else if (e.quality >= CFG.contact.good) {
+          this.audio.play('bat_good', 0.85, pan);
+          this.haptics.good();
+        } else {
+          this.audio.play('bat_weak', 0.8, pan);
+          this.haptics.weak();
+        }
+        const kind = e.kind;
+        if (kind === 'six' || kind === 'four' || kind === 'good' || kind === 'popup' || (kind === 'edge' && b.vel.z < 0)) {
+          _v.set(-1.3 * this.hand, 2.4, 2.9);
+          this.cams.set('follow', { duration: 0.55, anchor: _v, followK: kind === 'six' ? 0.2 : kind === 'popup' ? 0.05 : 0.5, ball: b.pos });
+        }
+        break;
+      }
+      case 'miss':
+        break;
+      case 'catchPlanned': {
+        const p = e.plan;
+        if (b.vel.z > 0) {
+          const kz = sim.keeper.pos.z;
+          _v.set(-2.7 * this.hand, 1.7, kz + 4.4);
+          this.cams.set('slips', { duration: 0.28, anchor: _v, focus: p.point, ball: b.pos });
+        }
+        break;
+      }
+      case 'keeperTake':
+        this.audio.play('glove', 0.7, pan);
+        break;
+      case 'caught':
+        this.audio.play('glove', 1, pan);
+        this.setSlow(0.3, 0.45);
+        if (!(sim.feather && e.fielder.role === 'keeper')) {
+          this.audio.play('catch', 0.8);
+          this.haptics.wicket();
+          this.hud.banner('CAUGHT', e.dive ? 'What a catch!' : e.fielder.name, 'red', false, 2.2);
+          this.shownHeadline = 'CAUGHT';
+          this.umpire.show('out');
+          this.stadium.cheer(0.7);
+        }
+        break;
+      case 'dropped':
+        this.audio.play('glove', 0.8, pan);
+        this.audio.play('drop', 0.8);
+        this.setSlow(0.3, 0.5);
+        this.hud.banner('DROPPED', `${e.fielder.name} puts it down`, 'lime', false, 1.8);
+        this.shownHeadline = 'DROPPED';
+        this.stadium.cheer(0.5);
+        break;
+      case 'appeal':
+        this.audio.play('appeal', 1);
+        this.hud.banner('HOWZAT?!', 'The bowler appeals…', 'white', false, 1.6);
+        this.shownHeadline = 'HOWZAT?!';
+        this.appealCamT = 0.55;
+        break;
+      case 'decision':
+        this.umpire.show(e.out ? 'out' : 'notout');
+        if (e.out) {
+          this.audio.play('catch', 0.8);
+          this.haptics.wicket();
+          this.hud.banner('OUT', 'The finger goes up', 'red', false, 2);
+          this.shownHeadline = 'OUT';
+        } else {
+          this.audio.play('cheer', 0.7);
+          this.hud.banner('NOT OUT', 'The umpire shakes his head', 'lime', false, 2);
+          this.shownHeadline = 'NOT OUT';
+        }
+        break;
+      case 'stumps':
+        this.audio.play('stumps', 1);
+        this.audio.play('bails', 0.8);
+        this.audio.play('groan', 0.7);
+        this.haptics.wicket();
+        this.setSlow(0.16, 0.95);
+        _v.set(2.1 * this.hand, 0.62, -1.9);
+        this.cams.set('stumps', { duration: 0.16, anchor: _v, focus: new Vector3(0, 0.42, 0.15) });
+        this.hud.banner('BOWLED', e.playedOn ? 'Played on' : 'Through the gate', 'red', false, 2.2);
+        this.shownHeadline = 'BOWLED';
+        this.umpire.show('out');
+        break;
+      case 'boundary':
+        if (e.runs === 6) {
+          this.audio.play('roar', 1);
+          this.stadium.cheer(1);
+          this.hud.banner('SIX', sim.quality >= CFG.contact.six ? 'Perfect middle' : '', 'lime', false, 2.4);
+          this.shownHeadline = 'SIX';
+          this.umpire.show('six');
+        } else {
+          this.audio.play('cheer', 0.9);
+          this.stadium.cheer(0.75);
+          this.hud.banner('FOUR', sim.edge ? 'Edged, and it runs away' : '', 'white', false, 2);
+          this.shownHeadline = 'FOUR';
+          this.umpire.show('four');
+        }
+        break;
+      case 'crowdCatch':
+        break;
+      case 'fielded':
+        this.audio.play('glove', 0.35, pan);
+        break;
+      case 'dead':
+        this.onDead(e.outcome);
+        break;
+    }
+  }
+
+  private onDead(o: Outcome) {
+    this.score.record(o);
+    this.hud.update(this.score, this.mode);
+    this.hud.card(o, this.settings.batDiagram, this.sim.assist);
+    this.hud.skipHint(false);
+    this.updateScreen();
+    if (o.headline !== this.shownHeadline || this.skipping) {
+      const tone = o.wicket ? 'red' : o.runs >= 4 || o.type === 'notout' ? 'lime' : 'white';
+      const small = o.runs < 4 && !o.wicket && o.type !== 'notout';
+      this.hud.banner(o.headline, o.detail, tone as any, small, this.holdTime());
+      if (this.skipping) {
+        if (o.type === 'six') this.audio.play('roar', 0.8);
+        else if (o.type === 'four') this.audio.play('cheer', 0.8);
+        else if (o.wicket) this.audio.play('groan', 0.7);
+      }
+    }
+    if (o.wicket && this.mode.id === 'practice') this.hud.toast('Out - but practice never ends', 1.6);
+    this.dstate = 'hold';
+    this.timer = this.holdTime();
+    this.slowTimer = 0;
+    this.audio.setCrowdLevel(0.22);
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  private computeSwing(dtScaled: number): number {
+    const sim = this.sim;
+    const T = CFG.timing;
+    const BACK = 0.95;
+    if (this.dstate === 'live' && sim.phase === 'flight' && !sim.missed) {
+      const tc = sim.timeToContact;
+      if (tc > T.swingBackStart) return 0;
+      if (tc > T.swingForwardStart) return BACK * smoothstep(T.swingBackStart, T.swingForwardStart, tc);
+      const u = clamp(1 - tc / T.swingForwardStart, 0, 1);
+      return BACK * (1 - Math.pow(u, 1.7));
+    }
+    if (sim.contactTime >= 0 && (this.dstate === 'live' || this.dstate === 'hold')) {
+      this.followT += dtScaled;
+      const kind = sim.shot?.kind ?? 'miss';
+      const F = kind === 'six' ? 2.1 : kind === 'four' ? 1.7 : kind === 'good' ? 1.2 : kind === 'edge' ? 0.9 : kind === 'miss' ? 1.1 : 0.22;
+      const t = this.followT;
+      const out = 1 - Math.exp(-t * 16);
+      const back = smoothstep(0.75, 1.5, t);
+      this.twist = (kind === 'six' || kind === 'four' ? 0.5 : 0.15) * out * (1 - back) * this.hand;
+      return -F * out * (1 - back);
+    }
+    this.twist = 0;
+    return 0;
+  }
+
+  private autopilot() {
+    const a = this.dev.auto;
+    const sim = this.sim;
+    if (a === 'off' || this.dstate !== 'live' || sim.phase !== 'flight' || sim.missed) {
+      if (a === 'off' || this.dstate === 'between') this.input.override = null;
+      return;
+    }
+    const S = CFG.bat.sweetY;
+    const side = (sim.pose.X.x > 0 ? 1 : -1) * this.hand;
+    let lx = 0;
+    let ly = S;
+    if (a === 'four') lx = 0.027;
+    else if (a === 'good') lx = 0.041;
+    else if (a === 'outside') lx = side * 0.074;
+    else if (a === 'feather') lx = side * 0.0868;
+    else if (a === 'inside') lx = -side * 0.074;
+    else if (a === 'toe') ly = 0.02;
+    else if (a === 'miss') lx = side * 0.3;
+    if (sim.solveAim(lx, ly, _aim)) this.input.override = { x: _aim.x, y: _aim.y };
+  }
+
+  frame(dt: number) {
+    this.perf.frame(dt);
+    this.time += dt;
+    const sim = this.sim;
+    const playing = this.state === 'play';
+    const dev = this.dev;
+
+    // ---- time scale: accessibility speed x cinematic slow motion x developer slider
+    if (this.slowTimer > 0) this.slowTimer -= dt;
+    let cine = this.slowTimer > 0 ? this.slowValue : 1;
+    const cp = sim.catchPlan;
+    if (cine === 1 && cp && !cp.done && !cp.isTake && cp.t - cp.elapsed < 0.42 && !this.skipping) cine = 0.38;
+    let scale = this.settings.gameSpeed * cine * dev.slow;
+    if (!playing) scale = this.state === 'paused' ? 0 : 1;
+    if (dev.pause) scale = 0;
+    const sdt = dt * scale;
+
+    if (playing) {
+      this.autopilot();
+      this.input.update(dt, this.cams.camera);
+      sim.setBatTarget(this.input.target.x, this.input.target.y);
+
+      // ---- delivery state machine
+      if (this.dstate === 'between') {
+        this.timer -= dt;
+        if (this.timer <= 0) this.startRunup();
+      } else if (this.dstate === 'hold') {
+        this.timer -= dt;
+        if (this.timer <= 0) {
+          if (this.score.isOver) this.endGame();
+          else this.beginBetween(this.settings.quickPlay ? CFG.timing.quickBetweenBalls : CFG.timing.betweenBalls);
+        }
+      }
+
+      // ---- fixed-step physics
+      if (this.dstate === 'live' || this.dstate === 'hold') {
+        this.acc += sdt;
+        if (dev.stepOnce) {
+          this.acc = H;
+          dev.stepOnce = false;
+        }
+        let n = 0;
+        while (this.acc >= H && n < 60) {
+          // the bat keeps following the player between steps; the pose is already current
+          sim.step(H);
+          this.acc -= H;
+          n++;
+          if (sim.phase === 'dead') break;
+        }
+        if (n === 60) this.acc = 0;
+        if (this.dstate === 'live') {
+          if (sim.contact || sim.missed) {
+            this.postReal += dt;
+            this.hud.skipHint(this.postReal > 0.8 && sim.phase !== 'dead');
+            if (this.postReal > CFG.timing.maxCinematic && sim.phase !== 'dead') {
+              this.skipping = true;
+              sim.fastForward();
+            }
+          }
+          this.replay.record(sim.ball.pos);
+        }
+        this.handleEvents();
+      }
+
+      if (this.appealCamT >= 0) {
+        this.appealCamT -= dt;
+        if (this.appealCamT < 0) {
+          _v.set(-1.5, 1.62, -18.4);
+          this.cams.set('umpire', { duration: 0.45, anchor: _v, focus: new Vector3(0, 1.55, -CFG.world.pitchLength - 2.3) });
+        }
+      }
+    } else {
+      sim.setBatTarget(this.input.target.x, this.input.target.y);
+    }
+
+    // ---- bowler and ball-in-hand
+    const bowlerState = sim.fielders[10];
+    const fire = this.bowler.update(playing ? sdt : this.state === 'paused' ? 0 : dt, this.dstate === 'live' || this.dstate === 'hold' ? bowlerState : null);
+    if (fire && this.dstate === 'runup') this.release();
+    if (this.bowler.active && !this.bowler.released && this.dstate === 'runup') {
+      // footsteps in time with the run cycle
+      const ph = Math.floor((this.bowler.t * 5.2) % 2);
+      if (ph !== this.stepPhase) {
+        this.stepPhase = ph;
+        this.audio.play('footstep', clamp(0.12 + (this.bowler.t + 2.7) * 0.1, 0.1, 0.45));
+      }
+    }
+    const b = sim.ball;
+    if (b.held) {
+      if (this.dstate === 'between' || this.dstate === 'runup' || this.state !== 'play') this.bowler.getHand(b.pos);
+      else {
+        const holder = sim.catchPlan && sim.catchPlan.done && sim.catchPlan.willCatch ? sim.catchPlan.fielder : sim.chasePlan?.fielder;
+        if (holder) {
+          if (holder.role === 'bowler') this.bowler.getHand(b.pos);
+          else {
+            const fv = this.fielders.find((f) => f.state === holder);
+            if (fv && (holder.actionT > 0.05 || holder.action === 'holding')) fv.handsWorld(b.pos);
+          }
+        }
+      }
+    }
+    this.bowlerShadow.position.set(this.bowler.rig.root.position.x, 0.011, this.bowler.rig.root.position.z);
+
+    // ---- characters
+    const adt = this.state === 'paused' ? 0 : playing ? sdt : dt;
+    const alert = this.dstate === 'runup' ? smoothstep(-1.4, -0.2, this.bowler.t) : this.dstate === 'live' ? 1 : 0;
+    for (const f of this.fielders) f.update(adt, playing ? alert : 0);
+    this.umpire.update(adt);
+    this.nonStriker.update(adt, alert);
+    this.stumpsNear.sync(sim.stumps);
+
+    // ---- bat
+    this.swing = playing ? this.computeSwing(sdt) : damp(this.swing, 0, 8, dt);
+    this.bat.update(sim.pose, this.swing, this.twist, this.hand, this.cams.eye);
+    // the first-person rig only makes sense from the batsman's eyes
+    this.bat.root.visible = this.bat.arms.visible = this.cams.mode === 'first';
+    const aids = this.mode.aids && playing;
+    this.bat.sweetViz.visible = (aids && this.settings.showSweet) || dev.showSweet;
+    this.bat.sweetViz.scale.setScalar(sim.assist);
+    this.bat.boxViz.visible = dev.showBox;
+    this.replay.line.visible = dev.showTrail;
+
+    // ---- landing marker (practice aid / dev)
+    let showMarker = false;
+    if (playing && this.dstate === 'live' && sim.phase === 'flight' && !sim.missed) {
+      if (sim.predictArrival(this.arrival) && ((aids && this.settings.showTrajectory) || dev.showTrail)) {
+        showMarker = true;
+        this.marker.position.set(this.arrival.x, this.arrival.y, CFG.bat.planeZ);
+      }
+    }
+    this.marker.visible = showMarker;
+
+    // ---- ball, world, camera, render
+    this.ball.sync(b, this.dstate === 'live' && scale > 0 ? clamp(this.acc / H, 0, 1) : 1, adt, this.cams.camera.position);
+    this.stadium.update(adt);
+    this.cams.update(dt, this.ball.mesh.position);
+    dev.update(dt);
+    this.renderer.render(this.scene, this.cams.camera);
+  }
+
+  resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.cams.resize(w, h);
+  }
+}

@@ -1,0 +1,158 @@
+import { Vector3 } from 'three';
+import { CFG, Hand } from '../core/Config';
+import { Rng, clamp, lerp } from '../core/Rng';
+import { BatContact, BatPose } from './BatCollision';
+import { tierOf } from './ContactQuality';
+
+export type ShotKind = 'six' | 'four' | 'good' | 'weak' | 'toe' | 'popup' | 'edge';
+
+export interface ShotResult {
+  kind: ShotKind;
+  azimuthDeg: number;
+  elevationDeg: number;
+  speed: number;
+}
+
+const DEG = Math.PI / 180;
+const _n = new Vector3();
+
+/** distance from (x,z) along unit direction (dx,dz) to the boundary rope */
+export function distanceToRope(x: number, z: number, dx: number, dz: number): number {
+  const R = CFG.world.boundaryRadius;
+  const pz = z - CFG.world.fieldCenterZ;
+  const b = x * dx + pz * dz;
+  const c = x * x + pz * pz - R * R;
+  return -b + Math.sqrt(Math.max(0, b * b - c));
+}
+
+/** carry distance (first landing) of a ball launched with drag - used to size sixes */
+function carryDistance(speed: number, elevRad: number, y0: number): number {
+  const k = CFG.shot.dragK;
+  const g = CFG.world.g;
+  const dt = 1 / 60;
+  let vx = speed * Math.cos(elevRad);
+  let vy = speed * Math.sin(elevRad);
+  let x = 0;
+  let y = y0;
+  for (let i = 0; i < 900; i++) {
+    const sp = Math.hypot(vx, vy);
+    vx += -k * sp * vx * dt;
+    vy += (-g - k * sp * vy) * dt;
+    x += vx * dt;
+    y += vy * dt;
+    if (y <= CFG.world.ballRadius) break;
+  }
+  return x;
+}
+
+export function speedForCarry(target: number, elevRad: number, y0: number): number {
+  let lo = 15;
+  let hi = 70;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    if (carryDistance(mid, elevRad, y0) < target) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Turn a bat/ball contact into the ball's outgoing velocity.
+ *
+ * Clean face contacts use the arcade shot model, driven only by contact quality and
+ * where the ball met the bat. Edges are a physical reflection about the contact normal,
+ * so a fine touch barely changes the ball's path (keeper / first slip) and a thicker
+ * edge sprays squarer and slower (third slip / gully).
+ */
+export function computeShot(
+  c: BatContact,
+  quality: number,
+  velIn: Vector3,
+  pose: BatPose,
+  hand: Hand,
+  rng: Rng,
+  fielders: ReadonlyArray<{ x: number; z: number }>,
+  velOut: Vector3,
+): ShotResult {
+  if (c.isEdge) {
+    const e = CFG.contact.edgeRestitution;
+    _n.copy(c.normal);
+    const vn = velIn.dot(_n);
+    velOut.copy(velIn).addScaledVector(_n, -(1 + e) * vn);
+    // a thin edge takes a little pace off even when it barely deviates
+    velOut.multiplyScalar(lerp(0.9, 0.97, c.tau));
+    const sp = velOut.length();
+    return {
+      kind: 'edge',
+      azimuthDeg: Math.atan2(velOut.x * hand, -velOut.z) / DEG,
+      elevationDeg: Math.asin(clamp(velOut.y / Math.max(sp, 1e-6), -1, 1)) / DEG,
+      speed: sp,
+    };
+  }
+
+  const S = CFG.shot;
+  const tier = tierOf(quality);
+  const bx = c.point.x * hand;
+  const lxWorld = c.lx * pose.X.x * hand;
+  // where the ball was and which half of the blade it met decide the direction
+  let az = (bx - 0.03) * 150 + (lxWorld / CFG.bat.halfWidth) * 14 + rng.range(-3, 3);
+  if (c.point.y > 0.95) {
+    // cross-bat: cut on the off side, pull on the leg side
+    const sgn = bx >= 0.05 ? 1 : -1;
+    az = sgn * Math.max(Math.abs(az), 58 + rng.range(0, 14));
+  }
+  az = clamp(az, -72, 76);
+
+  let kind: ShotKind;
+  let elev: number;
+  let speed: number;
+
+  if (c.region === 'handle' || c.region === 'splice') {
+    kind = 'popup';
+    elev = rng.range(48, 64);
+    speed = rng.range(7.5, 10.5);
+    az = clamp(az * 0.5 + rng.range(-18, 18), -60, 60);
+  } else if (c.region === 'toe') {
+    kind = 'toe';
+    elev = -12;
+    speed = rng.range(2, 4.5);
+  } else if (tier === 'perfect') {
+    kind = 'six';
+    elev = rng.range(29, 36);
+    const dx = Math.sin(az * DEG) * hand;
+    const dz = -Math.cos(az * DEG);
+    const rope = distanceToRope(c.point.x, c.point.z, dx, dz);
+    const extra = lerp(S.sixCarryMin, S.sixCarryMax, clamp((quality - CFG.contact.six) / 3, 0, 1));
+    speed = speedForCarry(rope + extra, elev * DEG, c.point.y) * S.power;
+  } else if (tier === 'excellent') {
+    kind = 'four';
+    elev = rng.range(2.5, 6);
+    speed = lerp(S.fourSpeedMin, S.fourSpeedMax, (quality - CFG.contact.four) / 9) * S.power;
+    az = steerIntoGap(az, hand, fielders);
+  } else if (tier === 'good') {
+    kind = 'good';
+    elev = rng.range(0.5, 3);
+    speed = lerp(S.goodSpeedMin, S.goodSpeedMax, (quality - CFG.contact.good) / 18) * S.power;
+  } else {
+    kind = 'weak';
+    elev = rng.range(-8, -1);
+    speed = lerp(S.weakSpeedMin, S.weakSpeedMax, clamp((quality - 20) / 50, 0, 1));
+  }
+
+  const ce = Math.cos(elev * DEG);
+  velOut.set(Math.sin(az * DEG) * hand * ce * speed, Math.sin(elev * DEG) * speed, -Math.cos(az * DEG) * ce * speed);
+  return { kind, azimuthDeg: az, elevationDeg: elev, speed };
+}
+
+/** nudge a boundary shot away from any fielder standing right on its line */
+function steerIntoGap(az: number, hand: Hand, fielders: ReadonlyArray<{ x: number; z: number }>): number {
+  const planeZ = CFG.bat.planeZ;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const f of fielders) {
+      const fa = Math.atan2(f.x * hand, -(f.z - planeZ)) / DEG;
+      const diff = az - fa;
+      if (Math.abs(diff) < 9) az = fa + (diff >= 0 ? 9 : -9);
+    }
+  }
+  return clamp(az, -80, 82);
+}

@@ -1,0 +1,66 @@
+import { PerspectiveCamera } from 'three';
+import { CFG, Hand } from '../core/Config';
+import { clampBatTarget } from '../physics/BatCollision';
+import { MotionController } from './MotionController';
+import { KeyController, MouseController } from './MouseController';
+import { TouchController } from './TouchController';
+
+export type ControlScheme = 'motion' | 'touch' | 'mouse';
+
+const _p = { x: 0, y: 0 };
+
+/**
+ * Chooses between motion, touch-drag and mouse/keyboard and turns whichever is active into
+ * one thing: where on the batting plane (metres) the player wants the sweet spot.
+ * It never looks at the ball - there is no aim assist anywhere in the input path.
+ */
+export class InputManager {
+  motion = new MotionController();
+  mouse: MouseController;
+  touch: TouchController;
+  keys = new KeyController();
+  scheme: ControlScheme = 'mouse';
+  hand: Hand = 1;
+  target = { x: CFG.bat.neutralX, y: CFG.bat.neutralY };
+  touchSensitivity = 1;
+  /** when set, an external driver (dev autopilot / tests) owns the bat */
+  override: { x: number; y: number } | null = null;
+
+  constructor(el: HTMLElement) {
+    this.mouse = new MouseController(el);
+    this.touch = new TouchController(el);
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    this.scheme = coarse ? 'touch' : 'mouse';
+  }
+
+  recenter() {
+    this.target.x = CFG.bat.neutralX * this.hand;
+    this.target.y = CFG.bat.neutralY;
+  }
+
+  update(dt: number, cam: PerspectiveCamera) {
+    const b = CFG.bat;
+    if (this.override) {
+      this.target.x = this.override.x;
+      this.target.y = this.override.y;
+    } else if (this.scheme === 'motion' && this.motion.status === 'active' && this.motion.calibration.calibrated) {
+      this.target.x = b.neutralX * this.hand + this.motion.u * b.rangeX;
+      this.target.y = b.neutralY + this.motion.v * b.rangeY;
+    } else if (this.scheme === 'mouse' && this.mouse.active && !this.keys.used) {
+      this.mouse.project(cam, _p);
+      this.target.x = _p.x;
+      this.target.y = _p.y;
+    } else {
+      // touch drag: full window height ~ the whole vertical range
+      this.touch.take(_p);
+      const k = (1.6 * this.touchSensitivity) / Math.max(320, window.innerHeight);
+      this.target.x += _p.x * k;
+      this.target.y -= _p.y * k;
+    }
+    this.keys.step(dt, this.target);
+    // hand control back to the mouse as soon as it moves again
+    if (this.mouse.moved) this.keys.used = false;
+    this.mouse.moved = false;
+    clampBatTarget(this.target.x, this.target.y, this.hand, this.target);
+  }
+}

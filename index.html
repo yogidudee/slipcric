@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a1224" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Sweet Spot - a first-person cricket batting game you play by tilting your phone." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <title>Sweet Spot</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud" class="layer hidden">
+      <div class="hud-tl glass">
+        <div class="score"><span id="hud-runs">0</span><span class="sep">/</span><span id="hud-wkts">0</span></div>
+        <div class="mode" id="hud-mode">PRACTICE</div>
+      </div>
+      <div class="hud-tc glass"><div id="hud-balls">—</div><div class="pips" id="hud-pips"></div></div>
+      <div class="hud-tr">
+        <button class="icon-btn glass" id="btn-settings" aria-label="Settings">⚙</button>
+        <button class="icon-btn glass" id="btn-pause" aria-label="Pause">❚❚</button>
+      </div>
+      <button class="hud-bl glass" id="btn-calibrate"><span class="dot"></span><span id="calib-label">Recalibrate</span></button>
+      <div class="hud-speed glass hidden" id="hud-speed"><b id="hud-kmh">0</b><span>km/h</span><em id="hud-dtype"></em></div>
+      <div class="card glass hidden" id="card">
+        <svg id="bat-diagram" viewBox="-40 -12 80 236" aria-label="Where the ball struck the bat"></svg>
+        <div class="card-stats">
+          <div><span>Accuracy</span><b id="card-acc">—</b></div>
+          <div><span>Contact</span><b id="card-contact">—</b></div>
+          <div><span>Speed</span><b id="card-speed">—</b></div>
+          <div><span>Distance</span><b id="card-dist">—</b></div>
+        </div>
+      </div>
+      <div class="skip hidden" id="skip">Tap to skip ›</div>
+    </div>
+
+    <div id="banner" class="hidden"><div class="banner-main" id="banner-main"></div><div class="banner-sub" id="banner-sub"></div></div>
+    <div id="toast" class="hidden"></div>
+
+    <div id="menu" class="layer screen">
+      <div class="menu-inner">
+        <div class="logo"><span class="logo-mark"></span><div><h1>SWEET<br /><em>SPOT</em></h1><p>Tilt. Time. Middle it.</p></div></div>
+        <div class="menu-buttons">
+          <button class="btn primary" data-mode="challenge"><b>Play</b><span>12 Ball Challenge</span></button>
+          <button class="btn" data-mode="practice"><b>Practice</b><span>Unlimited balls, training aids</span></button>
+          <button class="btn" data-mode="challenge"><b>12 Ball Challenge</b><span>3 wickets · best <i id="best-challenge">0</i></span></button>
+          <button class="btn" data-mode="survival"><b>Survival</b><span>1 wicket · best <i id="best-survival">0</i></span></button>
+          <button class="btn ghost" id="menu-settings"><b>Settings</b></button>
+        </div>
+        <div class="menu-foot">Personal best <b id="best-main">0</b> runs · <span id="menu-control">Motion controls</span></div>
+      </div>
+    </div>
+
+    <div id="calib" class="layer screen hidden">
+      <div class="panel glass">
+        <h2 id="calib-title">Motion controls</h2>
+        <p id="calib-text">Your phone becomes the bat. Tilt left and right to move it across, tilt forward and back to lower and raise it.</p>
+        <div class="phone-anim" id="calib-anim"><div class="phone"></div></div>
+        <div class="progress hidden" id="calib-progress"><i></i></div>
+        <div class="row">
+          <button class="btn primary" id="calib-go"><b>Tap to Enable Motion</b></button>
+          <button class="btn ghost" id="calib-skip"><b>Use touch controls</b></button>
+        </div>
+        <div class="motion-test hidden" id="calib-test"><div class="mt-box"><i id="calib-dot"></i></div><span>Tilt to test</span></div>
+      </div>
+    </div>
+
+    <div id="pause" class="layer screen hidden">
+      <div class="panel glass narrow">
+        <h2>Paused</h2>
+        <div class="col">
+          <button class="btn primary" id="pause-resume"><b>Resume</b></button>
+          <button class="btn" id="pause-restart"><b>Restart</b></button>
+          <button class="btn" id="pause-settings"><b>Settings</b></button>
+          <button class="btn ghost" id="pause-quit"><b>Main menu</b></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="settings" class="layer screen hidden">
+      <div class="panel glass wide">
+        <div class="panel-head"><h2>Settings</h2><button class="icon-btn" id="settings-close" aria-label="Close">✕</button></div>
+        <div class="settings-body" id="settings-body"></div>
+      </div>
+    </div>
+
+    <div id="results" class="layer screen hidden">
+      <div class="panel glass wide">
+        <div class="res-head"><div><span id="res-mode">12 BALL CHALLENGE</span><h2><b id="res-runs">0</b> runs</h2><p id="res-best"></p></div><div class="res-badge hidden" id="res-new">NEW BEST</div></div>
+        <div class="res-grid" id="res-grid"></div>
+        <div class="row"><button class="btn primary" id="res-again"><b>Play again</b></button><button class="btn ghost" id="res-menu"><b>Main menu</b></button></div>
+      </div>
+    </div>
+
+    <div id="rotate" class="layer"><div><div class="rot-phone"></div><h2>Rotate your phone</h2><p>Sweet Spot is played in landscape, held in both hands.</p></div></div>
+    <div id="dev" class="hidden"></div>
+    <div id="boot"><div class="logo-mark"></div><span>Loading the ground…</span></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

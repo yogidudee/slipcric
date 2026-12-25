@@ -1,0 +1,140 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import { CFG, Hand } from '../core/Config';
+import { clamp, damp } from '../core/Rng';
+
+export type CameraMode = 'first' | 'menu' | 'follow' | 'slips' | 'stumps' | 'umpire';
+
+const DEG = Math.PI / 180;
+const _look = new Vector3();
+const _pos = new Vector3();
+
+/**
+ * One camera, several shots. The first-person view is rock steady (the phone moves the
+ * bat, never the view) with only a trace of breathing. Cinematic shots blend in over a
+ * fraction of a second instead of cutting, and always keep the ball in frame.
+ */
+export class CameraManager {
+  camera = new PerspectiveCamera(CFG.camera.fov, 16 / 9, 0.05, 1500);
+  mode: CameraMode = 'menu';
+  hand: Hand = 1;
+  /** world eye position of the batsman (first person) */
+  eye = new Vector3();
+  private fromPos = new Vector3();
+  private fromLook = new Vector3();
+  private curLook = new Vector3(0, 1, -10);
+  private blend = 1;
+  private blendDur = CFG.camera.transition;
+  private fov = CFG.camera.fov;
+  private fovTarget = CFG.camera.fov;
+  private time = 0;
+  private followK = 0.4;
+  private anchor = new Vector3();
+  private focus = new Vector3();
+  private smoothBall = new Vector3();
+  aspect = 16 / 9;
+
+  constructor() {
+    this.setHand(1);
+    this.firstPerson(_pos, _look, 0);
+    this.camera.position.copy(_pos);
+    this.curLook.copy(_look);
+  }
+
+  setHand(hand: Hand) {
+    this.hand = hand;
+    const e = CFG.camera.eye;
+    this.eye.set(e[0] * hand, e[1], e[2]);
+  }
+
+  resize(w: number, h: number) {
+    this.aspect = w / h;
+    this.camera.aspect = this.aspect;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** base vertical fov, widened on narrow (portrait-ish) screens so the pitch still fits */
+  private baseFov() {
+    return this.aspect < 1.3 ? CFG.camera.fov + (1.3 - this.aspect) * 34 : CFG.camera.fov;
+  }
+
+  set(mode: CameraMode, opts: { duration?: number; anchor?: Vector3; focus?: Vector3; followK?: number; ball?: Vector3 } = {}) {
+    if (mode === this.mode && !opts.anchor && !opts.focus) return;
+    this.mode = mode;
+    this.fromPos.copy(this.camera.position);
+    this.fromLook.copy(this.curLook);
+    this.blend = 0;
+    this.blendDur = opts.duration ?? CFG.camera.transition;
+    if (opts.anchor) this.anchor.copy(opts.anchor);
+    if (opts.focus) this.focus.copy(opts.focus);
+    if (opts.ball) this.smoothBall.copy(opts.ball);
+    this.followK = opts.followK ?? 0.4;
+    this.fovTarget = mode === 'first' || mode === 'menu' ? this.baseFov() : mode === 'follow' ? 46 : mode === 'slips' ? 44 : 36;
+  }
+
+  private firstPerson(pos: Vector3, look: Vector3, t: number) {
+    // breathing: a few millimetres, slow
+    const bx = Math.sin(t * 0.9) * 0.004;
+    const by = Math.sin(t * 1.35) * 0.006;
+    pos.set(this.eye.x + bx, this.eye.y + by, this.eye.z);
+    const p = CFG.camera.pitchDeg * DEG;
+    look.set(pos.x + this.hand * 0.6, pos.y + Math.sin(p) * 10, pos.z - Math.cos(p) * 10);
+  }
+
+  /** @param dt real (unscaled) seconds  @param ball current ball position */
+  update(dt: number, ball: Vector3) {
+    this.time += dt;
+    const t = this.time;
+    switch (this.mode) {
+      case 'first':
+        this.firstPerson(_pos, _look, t);
+        break;
+      case 'menu': {
+        this.firstPerson(_pos, _look, t);
+        _pos.x += Math.sin(t * 0.16) * 0.28;
+        _pos.y += 0.16 + Math.sin(t * 0.11) * 0.05;
+        _pos.z += 0.5;
+        _look.y += 1.3;
+        break;
+      }
+      case 'follow': {
+        this.smoothBall.lerp(ball, 1 - Math.exp(-9 * dt));
+        const b = this.smoothBall;
+        const k = this.followK;
+        const d = Math.hypot(b.x - this.anchor.x, b.z - this.anchor.z);
+        _pos.set(this.anchor.x + (b.x - this.anchor.x) * k, this.anchor.y + d * 0.045 * (1 - k) + b.y * 0.12, this.anchor.z + (b.z - this.anchor.z) * k);
+        _pos.y = Math.max(_pos.y, 1.2);
+        _look.copy(b);
+        break;
+      }
+      case 'slips': {
+        // behind and to the leg side of the keeper, looking across the cordon
+        _pos.copy(this.anchor);
+        this.smoothBall.lerp(ball, 1 - Math.exp(-14 * dt));
+        _look.copy(this.focus).lerp(this.smoothBall, 0.45);
+        break;
+      }
+      case 'stumps':
+      case 'umpire':
+        _pos.copy(this.anchor);
+        _look.copy(this.focus);
+        break;
+    }
+
+    if (this.blend < 1) {
+      this.blend = Math.min(1, this.blend + dt / Math.max(0.01, this.blendDur));
+      const e = this.blend * this.blend * (3 - 2 * this.blend);
+      this.camera.position.lerpVectors(this.fromPos, _pos, e);
+      this.curLook.lerpVectors(this.fromLook, _look, e);
+    } else {
+      this.camera.position.copy(_pos);
+      this.curLook.copy(_look);
+    }
+    if (this.mode === 'first' || this.mode === 'menu') this.fovTarget = this.baseFov();
+    this.fov = damp(this.fov, this.fovTarget, 6, dt);
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = clamp(this.fov, 20, 90);
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.lookAt(this.curLook);
+  }
+}
