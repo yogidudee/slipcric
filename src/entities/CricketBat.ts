@@ -343,7 +343,7 @@ export class CricketBat {
     const skin = new MeshStandardMaterial({ color: 0xc68642, roughness: 0.75 });
     const sleeve = new MeshStandardMaterial({ color: 0xd97a12, roughness: 0.85 });
     for (let i = 0; i < 2; i++) {
-      const f = new ArmSegment(skin, 0.031, 0.041);
+      const f = new ArmSegment(skin, 0.03, 0.038);
       const u = new ArmSegment(sleeve, 0.04, 0.047);
       this.fore.push(f);
       this.upper.push(u);
@@ -400,23 +400,24 @@ export class CricketBat {
       // bottom hand = dominant hand (right for a right-hander)
       const side = (i === 0 ? 1 : -1) * hand;
       _a.setFromMatrixPosition(gl.matrixWorld);
-      _b.set(eye.x + (0.78 + side * 0.14) * hand, eye.y - 0.72, eye.z - 0.05); // shoulder (below the view)
-      // elbow: 0.3 m from the wrist towards the shoulder, dropped and pushed outwards
+      // only a short forearm is ever seen: it heads back towards the body below the view
+      _b.set(eye.x + (0.2 + side * 0.12) * hand, eye.y - 0.75, eye.z - 0.3);
       _c.subVectors(_b, _a);
       const d = _c.length();
-      _c.multiplyScalar(Math.min(0.3, d * 0.5) / d);
-      const ex = _a.x + _c.x + side * hand * 0.05;
-      const ey = _a.y + _c.y - 0.05;
+      _c.multiplyScalar(Math.min(0.24, d * 0.6) / d);
+      const ex = _a.x + _c.x;
+      const ey = _a.y + _c.y;
       const ez = _a.z + _c.z;
       const cuff = gl.getObjectByName('cuff')!;
+      cuff.visible = false;
       _c.set(ex, ey, ez);
       // point the cuff down the forearm
       gl.worldToLocal(_c);
       cuff.position.copy(_c).normalize().multiplyScalar(0.055);
       cuff.quaternion.setFromUnitVectors(UP, _c.normalize());
       _c.set(ex, ey, ez);
-      this.fore[i].set(_a, _c);
-      this.upper[i].set(_c, _b);
+      this.fore[i].mesh.visible = false; // gloves only: bare stub arms read as sticks
+      this.upper[i].mesh.visible = false;
     }
   }
 }

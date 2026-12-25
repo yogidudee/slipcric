@@ -77,7 +77,7 @@ export class CameraManager {
     const by = Math.sin(t * 1.35) * 0.006;
     pos.set(this.eye.x + bx, this.eye.y + by, this.eye.z);
     const p = CFG.camera.pitchDeg * DEG;
-    look.set(pos.x + this.hand * 0.6, pos.y + Math.sin(p) * 10, pos.z - Math.cos(p) * 10);
+    look.set(pos.x, pos.y + Math.sin(p) * 10, pos.z - Math.cos(p) * 10);
   }
 
   /** @param dt real (unscaled) seconds  @param ball current ball position */

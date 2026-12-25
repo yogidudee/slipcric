@@ -131,8 +131,8 @@ export const CFG = {
 
   camera: {
     fov: 52,
-    eye: [-0.2, 1.4, 0.38] as [number, number, number], // x is multiplied by hand
-    pitchDeg: -17.5,
+    eye: [-0.04, 1.52, 0.55] as [number, number, number], // x is multiplied by hand
+    pitchDeg: -13,
     transition: 0.4,
   },
 
