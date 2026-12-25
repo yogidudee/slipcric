@@ -46,6 +46,12 @@ export class MotionController {
 
   constructor() {
     this.status = this.detect();
+    try {
+      const a = JSON.parse(localStorage.getItem('sweetspot.swingAxis') || 'null');
+      if (Array.isArray(a) && a.length === 2 && a.every((v) => typeof v === 'number' && isFinite(v))) this.swingAxis = [a[0], a[1]];
+    } catch {
+      /* keep the default */
+    }
   }
 
   detect(): MotionStatus {
@@ -138,43 +144,99 @@ export class MotionController {
     const r = e.rotationRate;
     if (!r || r.alpha == null || r.beta == null || r.gamma == null) return;
     this.hasGyro = true;
-    const ang = screenAngle();
-    // lateral = rotation about the screen's up axis plus roll in the screen plane
     // browsers report rotationRate as alpha = about x, beta = about y, gamma = about z
     // (device axes: x right, y to the top of the phone, z out of the screen)
-    const rx = r.alpha;
-    const ry = r.beta;
-    const rz = r.gamma;
-    let lat: number;
-    let fwd: number;
-    // swinging the arms from right to left carries the phone anticlockwise seen from above
-    // (+y) and tips its top to the left (+z); so "towards the right" is the negative of both
-    if (ang === 90) { lat = -(rx + rz); fwd = ry; }
-    else if (ang === 270 || ang === -90) { lat = -(-rx + rz); fwd = -ry; }
-    else { lat = -(ry + rz); fwd = rx; }
-    // measured on an iPhone: the result above came out mirrored
-    lat = -lat;
-    this.feedSwing(lat, fwd, performance.now());
+    this.feedRotation(r.alpha, r.beta, r.gamma, performance.now());
   }
 
-  private feedSwing(lat: number, fwd: number, now: number) {
+  /**
+   * The player's own "swing to the right", learned during calibration, as weights on
+   * (turn about the vertical, roll about the line to the player). Default: both count.
+   */
+  swingAxis: [number, number] = [0.7071, 0.7071];
+  private learning: (() => void) | null = null;
+  private learnSum = [0, 0];
+  private learnQuiet = 0;
+
+  /** ask for one sample swing to the right; onDone fires when it has been captured */
+  learnSwing(onDone: () => void) {
+    this.learning = onDone;
+    this.learnSum[0] = this.learnSum[1] = 0;
+    this.learnQuiet = 0;
+  }
+  cancelLearn() {
+    this.learning = null;
+  }
+
+  /**
+   * Treat the phone as the bat whichever way it is held: the gyro reading is re-expressed
+   * about real-world axes using gravity - turning about the vertical (yaw), rolling about
+   * the horizontal line towards the player (roll) and tipping forward/back (pitch).
+   */
+  private feedRotation(rx: number, ry: number, rz: number, now: number) {
+    const g = this.gDev;
+    const gn = Math.hypot(g.x, g.y, g.z) || 1;
+    const ux = -g.x / gn, uy = -g.y / gn, uz = -g.z / gn; // up, in device axes
+    // "towards the player": the screen normal flattened to the horizontal; if the phone
+    // is lying flat use its bottom edge instead
+    let bx = 0, by = 0, bz = 1;
+    let d = bx * ux + by * uy + bz * uz;
+    bx -= ux * d; by -= uy * d; bz -= uz * d;
+    let bn = Math.hypot(bx, by, bz);
+    if (bn < 0.35) {
+      bx = 0; by = -1; bz = 0;
+      d = by * uy;
+      bx -= ux * d; by -= uy * d; bz -= uz * d;
+      bn = Math.hypot(bx, by, bz) || 1;
+    }
+    bx /= bn; by /= bn; bz /= bn;
+    // right = up x back
+    const qx = uy * bz - uz * by, qy = uz * bx - ux * bz, qz = ux * by - uy * bx;
+    const yaw = rx * ux + ry * uy + rz * uz;
+    const roll = rx * bx + ry * by + rz * bz;
+    const pitch = rx * qx + ry * qy + rz * qz;
+
     const M = CFG.motion;
-    const speed = Math.hypot(lat, fwd);
+    const speed = Math.hypot(yaw, roll, pitch);
     const dt = this.swLast ? Math.min(0.05, (now - this.swLast) / 1000) : 1 / 60;
     this.swLast = now;
+
+    if (this.learning) {
+      if (speed > M.swingStartDps) {
+        // weighted by speed so the stroke itself outweighs the take-back before it
+        this.learnSum[0] += yaw * speed * dt;
+        this.learnSum[1] += roll * speed * dt;
+        this.learnQuiet = 0;
+      } else if (Math.hypot(this.learnSum[0], this.learnSum[1]) > 2500) {
+        this.learnQuiet += dt;
+        if (this.learnQuiet > 0.2) {
+          const n = Math.hypot(this.learnSum[0], this.learnSum[1]);
+          this.swingAxis = [this.learnSum[0] / n, this.learnSum[1] / n];
+          try { localStorage.setItem('sweetspot.swingAxis', JSON.stringify(this.swingAxis)); } catch { /* private mode */ }
+          const done = this.learning;
+          this.learning = null;
+          done();
+        }
+      }
+      return;
+    }
+
+    const lat = (yaw * this.swingAxis[0] + roll * this.swingAxis[1]) * (this.settings.flipSwing ? -1 : 1);
     if (speed < M.swingStartDps) {
       if (now - this.swing.t > 250) this.swLat = this.swFwd = this.swPeak = this.swUp = 0;
       return;
     }
-    this.swLat += lat * dt;
-    this.swFwd += Math.abs(fwd) * dt;
-    // + = the bottom of the phone being pushed up and away (top tipping back at the player)
-    this.swUp += fwd * dt;
-    this.swing.scoop = this.swUp > 6 && this.swUp > Math.abs(this.swLat) * 1.1;
+    // recent, fast movement dominates: the take-back fades, the stroke decides
+    const k = Math.exp(-dt / 0.11);
+    this.swLat = this.swLat * k + lat * speed * dt;
+    this.swFwd = this.swFwd * k + Math.abs(pitch) * speed * dt;
+    this.swUp = this.swUp * k + pitch * speed * dt;
     this.swPeak = Math.max(this.swPeak, speed);
     this.swing.t = now;
-    this.swing.dir = Math.max(-1, Math.min(1, (this.swLat / (Math.abs(this.swLat) + this.swFwd * 0.6 + 1e-3)) * 1.25)) * (this.settings.flipSwing ? -1 : 1);
+    this.swing.dir = Math.max(-1, Math.min(1, (this.swLat / (Math.abs(this.swLat) + this.swFwd * 0.6 + 1e-3)) * 1.25));
     this.swing.power = Math.max(0, Math.min(1, (this.swPeak - M.swingStartDps) / (M.swingFullDps - M.swingStartDps)));
+    // + pitch = the bottom of the phone pushed up and away (top tipping back at the player)
+    this.swing.scoop = this.swUp > Math.abs(this.swLat) * 1.1 && this.swUp > this.swFwd * 0.6;
   }
 
   /** developer hook: a synthetic swing */

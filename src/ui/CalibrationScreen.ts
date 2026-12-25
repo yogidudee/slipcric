@@ -70,9 +70,33 @@ export class CalibrationScreen {
     const tick = () => {
       bar.style.width = `${Math.round(m.calibration.progress * 100)}%`;
       if (!finished) this.raf = requestAnimationFrame(tick);
-      else this.test();
+      else this.learn();
     };
     tick();
+  }
+
+  /** one sample swing so "right" means the player's own right, however they hold the phone */
+  private learn() {
+    const m = this.input.motion;
+    if (!m.hasGyro) return this.test();
+    $('calib-title').textContent = 'Swing to the RIGHT';
+    $('calib-text').textContent = 'Hold the phone like your bat and play one shot to your right-hand side. The game learns your swing from it, so left and right always match what you do.';
+    show($('calib-progress'), false);
+    const go = $('calib-go');
+    show(go, true);
+    go.querySelector('b')!.textContent = 'Skip';
+    const skip = (e: Event) => {
+      e.stopImmediatePropagation();
+      go.removeEventListener('click', skip, true);
+      m.cancelLearn();
+      this.test();
+    };
+    go.addEventListener('click', skip, true);
+    m.learnSwing(() => {
+      go.removeEventListener('click', skip, true);
+      $('calib-title').textContent = 'Got it';
+      setTimeout(() => this.test(), 500);
+    });
   }
 
   /** short live test so the player can feel the mapping before the first ball */

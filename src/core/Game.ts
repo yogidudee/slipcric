@@ -671,7 +671,7 @@ export class Game {
   private swingIntent(): { dir: number; power: number; scoop?: boolean } | null | undefined {
     const m = this.input.motion;
     if (this.input.override || this.input.scheme !== 'motion' || !this.settings.swingToHit || !m.hasGyro) return undefined;
-    if (this.sweep) return { dir: this.sweep.dir * this.hand, power: m.swing.power, scoop: m.swing.scoop };
+    if (this.sweep) return { dir: m.swing.dir * this.hand, power: m.swing.power, scoop: m.swing.scoop };
     if (performance.now() - m.swing.t > CFG.motion.swingWindow * 1000) return null;
     return { dir: m.swing.dir * this.hand, power: m.swing.power, scoop: m.swing.scoop };
   }
@@ -797,7 +797,7 @@ export class Game {
       const M = CFG.motion;
       const err = sim.timeToContact - M.sweepIdeal;
       const k = err > 0 ? clamp((err - M.sweepGrace) / M.sweepSpan, 0, 1) : -clamp((-err - M.sweepGrace) / M.sweepSpan, 0, 1);
-      const dir = Math.abs(m.swing.dir) < 0.15 ? this.hand : Math.sign(m.swing.dir);
+      const dir = this.hand;
       this.sweep = { dir: m.swing.dir, off: dir * k * (CFG.bat.halfWidth + 0.03) };
       this.input.sweeping = true;
     }
