@@ -524,14 +524,14 @@ export class Game {
         const kind = e.kind;
         // stay behind the batsman so the stroke is seen; only a big hit gets a follow camera,
         // and only once the bat has come through
-        if (kind === 'six' || kind === 'popup') {
-          const k = kind === 'six' ? 0.2 : 0.05;
+        if (kind === 'six' || kind === 'four' || kind === 'good' || kind === 'popup') {
+          const k = kind === 'six' ? 0.2 : kind === 'popup' ? 0.05 : 0.45;
           const id = this.deliveryId;
           setTimeout(() => {
             if (id !== this.deliveryId || this.dstate !== 'live' || this.cams.mode !== 'first') return;
-            _v.set(-1.3 * this.hand, 2.4, 2.9);
-            this.cams.set('follow', { duration: 0.6, anchor: _v, followK: k, ball: b.pos });
-          }, 550);
+            _v.set(-1.3 * this.hand, 2.6, 3.4);
+            this.cams.set('follow', { duration: 0.7, anchor: _v, followK: k, ball: b.pos });
+          }, 380);
         }
         break;
       }
@@ -662,6 +662,7 @@ export class Game {
 
   private deliveryId = 0;
   private guardK = 1;
+  private tap = 0;
   private tapT = 0;
   private sweep: { dir: number; off: number } | null = null;
 
@@ -718,7 +719,7 @@ export class Game {
       return -F * out * (1 - back);
     }
     this.twist = 0;
-    return 0;
+    return this.tap * 0.34 * this.guardK;
   }
 
   private autopilot() {
@@ -770,9 +771,10 @@ export class Game {
       if (this.guardK > 0) {
         this.tapT += dt;
         const ph = this.tapT % 1.9;
-        const tap = ph < 0.72 ? Math.max(0, Math.sin(ph * 8.7)) : 0;
-        const gx = (CFG.bat.neutralX + 0.06) * this.hand;
-        const gy = CFG.bat.minY + 0.02 + tap * 0.1;
+        this.tap = ph < 0.9 ? Math.pow(Math.max(0, Math.sin(ph * 6.98)), 0.7) : 0;
+        // toe grounded just outside the back foot; the tap itself is a little lift from the wrists
+        const gx = (CFG.bat.neutralX - 0.1) * this.hand;
+        const gy = CFG.bat.minY;
         const k = this.guardK * this.guardK * (3 - 2 * this.guardK);
         sim.setBatTarget(gx * k + this.input.target.x * (1 - k), gy * k + this.input.target.y * (1 - k));
       } else sim.setBatTarget(this.input.target.x, this.input.target.y);

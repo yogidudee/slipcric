@@ -151,6 +151,8 @@ export class MotionController {
     if (ang === 90) { lat = -(rx + rz); fwd = ry; }
     else if (ang === 270 || ang === -90) { lat = -(-rx + rz); fwd = -ry; }
     else { lat = -(ry + rz); fwd = rx; }
+    // measured on an iPhone: the result above came out mirrored
+    lat = -lat;
     this.feedSwing(lat, fwd, performance.now());
   }
 
