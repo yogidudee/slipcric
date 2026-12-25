@@ -8,6 +8,8 @@ export interface Settings {
   deadZone: number;
   invertY: boolean;
   leftHanded: boolean;
+  swingToHit: boolean;
+  flipSwing: boolean;
   assist: boolean;
   quickPlay: boolean;
   sound: boolean;
@@ -29,6 +31,8 @@ export const DEFAULT_SETTINGS: Settings = {
   deadZone: 1,
   invertY: false,
   leftHanded: false,
+  swingToHit: true,
+  flipSwing: false,
   assist: true,
   quickPlay: false,
   sound: true,

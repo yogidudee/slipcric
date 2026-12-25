@@ -14,7 +14,7 @@ import {
   sweepBat,
 } from '../physics/BatCollision';
 import { contactQuality } from '../physics/ContactQuality';
-import { ShotResult, computeShot } from '../physics/ShotPhysics';
+import { ShotResult, SwingIntent, computeShot } from '../physics/ShotPhysics';
 import { DeliverySpec, applySpecToBall } from '../physics/DeliveryGenerator';
 import { StumpsState, breakWicket, createStumps, resetStumps, stepStumps, sweepStumps } from '../physics/WicketPhysics';
 import {
@@ -106,6 +106,8 @@ export class DeliverySim {
   rng: Rng;
   /** the umpire's coin: deliberately independent of the delivery seed (pure luck) */
   luck: () => number = Math.random;
+  /** undefined = automatic stroke, null = swing required but none made, else the swing */
+  swingIntent: SwingIntent | null | undefined = undefined;
   assist = 1;
   ball: BallState = createBall();
   stumps: StumpsState = createStumps(0);
@@ -420,7 +422,7 @@ export class DeliverySim {
       this.feather = c.tau >= CFG.contact.featherTau;
     }
     const live = this.fielders;
-    this.shot = computeShot(c, this.quality, b.vel, this.pose, this.hand, this.rng, live.map((f) => f.pos), b.vel);
+    this.shot = computeShot(c, this.quality, b.vel, this.pose, this.hand, this.rng, live.map((f) => f.pos), b.vel, this.swingIntent);
     b.bounces = 0;
     b.rolling = false;
     b.swingAx = 0;

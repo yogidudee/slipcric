@@ -127,6 +127,11 @@ export const CFG = {
     beta: 0.09,
     dCutoff: 1.2,
     calibrationSamples: 45,
+    /** gyro speed (deg/s) that counts as a swing, and the speed of a full-blooded one */
+    swingStartDps: 170,
+    swingFullDps: 650,
+    /** a swing must have happened within this long (s) before the ball meets the bat */
+    swingWindow: 0.45,
   },
 
   camera: {

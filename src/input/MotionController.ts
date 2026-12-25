@@ -9,6 +9,7 @@ export interface MotionSettings {
   invertY: boolean;
   rangeX: number;
   rangeY: number;
+  flipSwing?: boolean;
 }
 
 export function screenAngle(): number {
@@ -108,6 +109,7 @@ export class MotionController {
   };
 
   private onMotion = (e: DeviceMotionEvent) => {
+    this.trackSwing(e);
     // fallback source: only used on devices that deliver motion but no orientation events
     if (this.usingOrientation) return;
     const a = e.accelerationIncludingGravity;
@@ -121,6 +123,54 @@ export class MotionController {
     }
     this.sample(e.timeStamp || performance.now());
   };
+
+  /** most recent swing of the phone (dir: -1 left .. +1 right in screen space) */
+  swing = { t: -1e9, dir: 0, power: 0 };
+  hasGyro = false;
+  private swLat = 0;
+  private swFwd = 0;
+  private swPeak = 0;
+  private swLast = 0;
+
+  /** gyroscope: a fast rotation of the phone is a swing of the bat */
+  private trackSwing(e: DeviceMotionEvent) {
+    const r = e.rotationRate;
+    if (!r || r.alpha == null || r.beta == null || r.gamma == null) return;
+    this.hasGyro = true;
+    const ang = screenAngle();
+    // lateral = rotation about the screen's up axis plus roll in the screen plane
+    let lat: number;
+    let fwd: number;
+    if (ang === 90) { lat = r.beta + r.alpha; fwd = -r.gamma; }
+    else if (ang === 270 || ang === -90) { lat = -r.beta + r.alpha; fwd = r.gamma; }
+    else { lat = r.gamma + r.alpha; fwd = r.beta; }
+    this.feedSwing(lat, fwd, performance.now());
+  }
+
+  private feedSwing(lat: number, fwd: number, now: number) {
+    const M = CFG.motion;
+    const speed = Math.hypot(lat, fwd);
+    const dt = this.swLast ? Math.min(0.05, (now - this.swLast) / 1000) : 1 / 60;
+    this.swLast = now;
+    if (speed < M.swingStartDps) {
+      if (now - this.swing.t > 250) this.swLat = this.swFwd = this.swPeak = 0;
+      return;
+    }
+    this.swLat += lat * dt;
+    this.swFwd += Math.abs(fwd) * dt;
+    this.swPeak = Math.max(this.swPeak, speed);
+    this.swing.t = now;
+    this.swing.dir = Math.max(-1, Math.min(1, (this.swLat / (Math.abs(this.swLat) + this.swFwd * 0.6 + 1e-3)) * 1.25)) * (this.settings.flipSwing ? -1 : 1);
+    this.swing.power = Math.max(0, Math.min(1, (this.swPeak - M.swingStartDps) / (M.swingFullDps - M.swingStartDps)));
+  }
+
+  /** developer hook: a synthetic swing */
+  injectSwing(dir: number, power: number) {
+    this.hasGyro = true;
+    this.swing.t = performance.now();
+    this.swing.dir = dir;
+    this.swing.power = power;
+  }
 
   private sample(now: number) {
     this.eventCount++;

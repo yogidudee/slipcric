@@ -64,6 +64,12 @@ export function speedForCarry(target: number, elevRad: number, y0: number): numb
  * so a fine touch barely changes the ball's path (keeper / first slip) and a thicker
  * edge sprays squarer and slower (third slip / gully).
  */
+/** a physical swing of the phone: dir -1 (leg side) .. +1 (off side), power 0..1 */
+export interface SwingIntent {
+  dir: number;
+  power: number;
+}
+
 export function computeShot(
   c: BatContact,
   quality: number,
@@ -73,6 +79,8 @@ export function computeShot(
   rng: Rng,
   fielders: ReadonlyArray<{ x: number; z: number }>,
   velOut: Vector3,
+  /** undefined = automatic stroke; null = no swing was made (dead-bat block); else the player's swing */
+  swing?: SwingIntent | null,
 ): ShotResult {
   if (c.isEdge) {
     const e = CFG.contact.edgeRestitution;
@@ -101,7 +109,13 @@ export function computeShot(
     const sgn = bx >= 0.05 ? 1 : -1;
     az = sgn * Math.max(Math.abs(az), 58 + rng.range(0, 14));
   }
+  if (swing) {
+    // the direction the bat was swung in decides where the ball goes: across to the
+    // off side for a drive through the covers, across the line for the leg side
+    az = az * 0.3 + swing.dir * 58;
+  }
   az = clamp(az, -72, 76);
+  const blocked = swing === null;
 
   let kind: ShotKind;
   let elev: number;
@@ -116,6 +130,11 @@ export function computeShot(
     kind = 'toe';
     elev = -12;
     speed = rng.range(2, 4.5);
+  } else if (blocked) {
+    // no swing: the ball meets a dead bat and drops at the batsman's feet
+    kind = 'weak';
+    elev = rng.range(-10, -4);
+    speed = rng.range(2.5, 5);
   } else if (tier === 'perfect') {
     kind = 'six';
     elev = rng.range(29, 36);
@@ -139,6 +158,7 @@ export function computeShot(
     speed = lerp(S.weakSpeedMin, S.weakSpeedMax, clamp((quality - 20) / 50, 0, 1));
   }
 
+  if (swing && (kind === 'four' || kind === 'good')) speed *= lerp(0.75, 1, swing.power);
   const ce = Math.cos(elev * DEG);
   velOut.set(Math.sin(az * DEG) * hand * ce * speed, Math.sin(elev * DEG) * speed, -Math.cos(az * DEG) * ce * speed);
   return { kind, azimuthDeg: az, elevationDeg: elev, speed };

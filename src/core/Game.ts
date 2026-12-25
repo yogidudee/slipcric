@@ -190,9 +190,11 @@ export class Game {
       case 'sensitivity':
       case 'deadZone':
       case 'invertY':
+      case 'flipSwing':
         this.input.motion.settings.sensitivity = s.sensitivity;
         this.input.motion.settings.deadZone = s.deadZone;
         this.input.motion.settings.invertY = s.invertY;
+        this.input.motion.settings.flipSwing = s.flipSwing;
         this.input.touchSensitivity = s.sensitivity;
         break;
       case 'sound':
@@ -491,6 +493,11 @@ export class Game {
           const name = e.feather ? 'FAINT EDGE' : `${e.edge.toUpperCase()} EDGE`;
           this.hud.banner(name, '', 'white', true, 1.1);
           this.shownHeadline = name;
+        } else if (sim.swingIntent === null && e.kind === 'weak') {
+          this.audio.play('bat_weak', 0.7, pan);
+          this.haptics.weak?.();
+          this.hud.banner('BLOCKED', 'Swing the phone to play a shot', 'white', true, 1.2);
+          this.shownHeadline = 'BLOCKED';
         } else if (e.quality >= CFG.contact.six) {
           this.audio.play('bat_middle', 1, pan);
           this.haptics.middle();
@@ -629,6 +636,14 @@ export class Game {
 
   // ---------------------------------------------------------------- frame
 
+  /** with motion controls the player has to swing the phone; other schemes stroke automatically */
+  private swingIntent(): { dir: number; power: number } | null | undefined {
+    const m = this.input.motion;
+    if (this.input.override || this.input.scheme !== 'motion' || !this.settings.swingToHit || !m.hasGyro) return undefined;
+    if (performance.now() - m.swing.t > CFG.motion.swingWindow * 1000) return null;
+    return { dir: m.swing.dir * this.hand, power: m.swing.power };
+  }
+
   private computeSwing(dtScaled: number): number {
     const sim = this.sim;
     const T = CFG.timing;
@@ -647,7 +662,8 @@ export class Game {
       const t = this.followT;
       const out = 1 - Math.exp(-t * 16);
       const back = smoothstep(0.75, 1.5, t);
-      this.twist = (kind === 'six' || kind === 'four' ? 0.5 : 0.15) * out * (1 - back) * this.hand;
+      const sw = sim.swingIntent;
+      this.twist = (kind === 'six' || kind === 'four' ? 0.5 : 0.15) * out * (1 - back) * (sw ? (sw.dir >= 0 ? 1 : -1) * (0.6 + Math.abs(sw.dir)) : this.hand);
       return -F * out * (1 - back);
     }
     this.twist = 0;
@@ -719,6 +735,7 @@ export class Game {
         let n = 0;
         while (this.acc >= H && n < 60) {
           // the bat keeps following the player between steps; the pose is already current
+          sim.swingIntent = this.swingIntent();
           sim.step(H);
           this.acc -= H;
           n++;

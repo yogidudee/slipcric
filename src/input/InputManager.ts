@@ -25,6 +25,7 @@ export class InputManager {
   touchSensitivity = 1;
   /** when set, an external driver (dev autopilot / tests) owns the bat */
   override: { x: number; y: number } | null = null;
+  private hist: { t: number; x: number; y: number }[] = [];
 
   constructor(el: HTMLElement) {
     this.mouse = new MouseController(el);
@@ -44,8 +45,18 @@ export class InputManager {
       this.target.x = this.override.x;
       this.target.y = this.override.y;
     } else if (this.scheme === 'motion' && this.motion.status === 'active' && this.motion.calibration.calibrated) {
-      this.target.x = b.neutralX * this.hand + this.motion.u * b.rangeX;
-      this.target.y = b.neutralY + this.motion.v * b.rangeY;
+      // while the phone is being swung its tilt is meaningless: hold the guard the
+      // player had just before the swing started
+      const now = performance.now();
+      const h = this.hist;
+      if (now - this.motion.swing.t < 300) {
+        if (h.length) { this.target.x = h[0].x; this.target.y = h[0].y; }
+      } else {
+        this.target.x = b.neutralX * this.hand + this.motion.u * b.rangeX;
+        this.target.y = b.neutralY + this.motion.v * b.rangeY;
+        h.push({ t: now, x: this.target.x, y: this.target.y });
+        while (h.length > 1 && now - h[0].t > 140) h.shift();
+      }
     } else if (this.scheme === 'mouse' && this.mouse.active && !this.keys.used) {
       this.mouse.project(cam, _p);
       this.target.x = _p.x;

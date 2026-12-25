@@ -337,3 +337,19 @@ describe('boundaries, deliveries and scoring', () => {
     expect(s.runs).toBe(12);
   });
 });
+
+describe('swing intent', () => {
+  it('no swing blocks a middled ball; a swing sends it where the bat was swung', () => {
+    const run = (intent: any) => {
+      const sim = play({ seed: 11, lx: 0, ly: S, setup: (s) => (s.swingIntent = intent) });
+      return sim;
+    };
+    const blocked = run(null);
+    expect(blocked.shot!.kind).toBe('weak');
+    const off = run({ dir: 1, power: 1 });
+    const leg = run({ dir: -1, power: 1 });
+    expect(off.shot!.kind).toBe('six');
+    expect(off.shot!.azimuthDeg).toBeGreaterThan(30);
+    expect(leg.shot!.azimuthDeg).toBeLessThan(-30);
+  });
+});

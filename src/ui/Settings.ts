@@ -15,6 +15,8 @@ const FIELDS: Field[] = [
   { key: 'deadZone', label: 'Dead zone', hint: 'Ignored tilt around neutral', type: 'range', min: 0, max: 3, step: 0.25, fmt: (v) => `${v.toFixed(2)}°` },
   { key: 'invertY', label: 'Invert vertical', type: 'toggle' },
   { key: 'leftHanded', label: 'Left-handed batting', type: 'toggle' },
+  { key: 'swingToHit', label: 'Swing the phone to hit', type: 'toggle' },
+  { key: 'flipSwing', label: 'Flip swing direction', type: 'toggle' },
   { group: 'Gameplay' },
   { key: 'assist', label: 'Beginner assist', hint: 'Sweet spot 25% larger (shown on the bat diagram)', type: 'toggle' },
   { key: 'challengeLevel', label: 'Challenge bowling', type: 'select', options: [['easy', 'Easy 80–100 km/h'], ['medium', 'Medium 100–120'], ['hard', 'Hard 120–140']] },

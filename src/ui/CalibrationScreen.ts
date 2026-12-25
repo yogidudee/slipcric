@@ -20,7 +20,7 @@ export class CalibrationScreen {
     this.busy = false;
     const st = this.input.motion.status;
     $('calib-title').textContent = 'Motion controls';
-    $('calib-text').textContent = 'Your phone becomes the bat. Tilt left and right to move it across, tilt forward and back to lower and raise it.';
+    $('calib-text').textContent = 'Your phone is the bat. Tilt it to line the bat up with the ball, then swing the phone through the ball to play your shot: swing across to the off side for a cover drive, across the line for the leg side. No swing is a dead-bat block.';
     $('calib-go').querySelector('b')!.textContent = st === 'active' ? 'Calibrate' : 'Tap to Enable Motion';
     show($('calib-go'), true);
     show($('calib-progress'), false);

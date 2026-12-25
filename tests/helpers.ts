@@ -14,6 +14,7 @@ export interface PlayOpts {
   target?: { x: number; y: number };
   force?: 'catch' | 'drop' | null;
   assist?: number;
+  setup?: (sim: DeliverySim) => void;
 }
 
 export function play(o: PlayOpts = {}): DeliverySim {
@@ -31,6 +32,7 @@ export function play(o: PlayOpts = {}): DeliverySim {
     sim.solveAim(o.lx ?? 0, o.ly ?? CFG.bat.sweetY, aim);
     sim.setBatTarget(aim.x, aim.y);
   }
+  o.setup?.(sim);
   sim.fastForward();
   return sim;
 }
