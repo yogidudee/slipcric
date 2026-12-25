@@ -339,6 +339,8 @@ export class CricketBat {
     this.gloveTop = buildGlove(white, accent, dark);
     this.gloveTop.position.set(0, L + 0.2, -0.012);
     this.model.add(this.gloveBottom, this.gloveTop);
+    // bare bat: floating gloves without arms looked wrong in first person
+    this.gloveBottom.visible = this.gloveTop.visible = false;
 
     const skin = new MeshStandardMaterial({ color: 0xc68642, roughness: 0.75 });
     const sleeve = new MeshStandardMaterial({ color: 0xd97a12, roughness: 0.85 });

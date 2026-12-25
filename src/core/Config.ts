@@ -22,14 +22,14 @@ export const CFG = {
   },
 
   bat: {
-    halfWidth: 0.054, // 10.8 cm blade
+    halfWidth: 0.07, // gameplay blade: a little wider than a real 10.8 cm bat so tilt control is fair
     bladeLength: 0.56,
     handleLength: 0.29,
     handleRadius: 0.017,
     /** distance of the sweet-spot centre above the toe */
     sweetY: 0.19,
     /** elliptical sweet-spot model: semi-axes at which normalised distance e = 1 */
-    sweetAx: 0.054,
+    sweetAx: 0.07,
     sweetByUp: 0.2,
     sweetByDown: 0.13,
     /** quality = 100 * (1 - falloff * e^2) */
@@ -41,7 +41,7 @@ export const CFG = {
     /** the plane (world z) in which the sweet spot is moved by the player */
     planeZ: -1.0,
     /** virtual shoulder pivot the bat hangs from (x is multiplied by hand) */
-    pivotX: 0.27,
+    pivotX: 0.02,
     pivotY: 1.62,
     backLean: 0.2,
     /** reachable window of the sweet spot in the contact plane */
@@ -131,8 +131,8 @@ export const CFG = {
 
   camera: {
     fov: 52,
-    eye: [-0.04, 1.52, 0.55] as [number, number, number], // x is multiplied by hand
-    pitchDeg: -13,
+    eye: [-0.04, 1.46, 0.3] as [number, number, number], // x is multiplied by hand
+    pitchDeg: -16,
     transition: 0.4,
   },
 

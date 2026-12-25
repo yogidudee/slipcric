@@ -11,6 +11,7 @@ import { ScoringSystem } from '../src/systems/ScoringSystem';
 import { play } from './helpers';
 
 const S = CFG.bat.sweetY;
+const HW = CFG.bat.halfWidth;
 
 describe('contact outcomes follow the geometry', () => {
   it('perfect middle is always a six', () => {
@@ -44,7 +45,7 @@ describe('contact outcomes follow the geometry', () => {
   });
 
   it('outer-middle contact scores 0-3 runs along the ground', () => {
-    const sim = play({ seed: 3, lx: 0.042, ly: S });
+    const sim = play({ seed: 3, lx: HW * 0.78, ly: S });
     expect(sim.contact!.isEdge).toBe(false);
     expect(sim.quality).toBeGreaterThanOrEqual(70);
     expect(sim.quality).toBeLessThan(88);
@@ -68,7 +69,7 @@ describe('contact outcomes follow the geometry', () => {
       const probe = play({ seed, lx: 0, ly: S });
       computeBatPose(probe.batX, probe.batY, 1, pose);
       const side = pose.X.x > 0 ? 1 : -1;
-      const sim = play({ seed, lx: side * 0.075, ly: S });
+      const sim = play({ seed, lx: side * (HW + 0.021), ly: S });
       expect(sim.contact!.isEdge, `seed ${seed}`).toBe(true);
       expect(sim.edge).toBe('outside');
       expect(sim.shot!.kind).toBe('edge');
@@ -82,7 +83,7 @@ describe('contact outcomes follow the geometry', () => {
     const probe = play({ seed: 5, lx: 0, ly: S });
     computeBatPose(probe.batX, probe.batY, 1, pose);
     const side = pose.X.x > 0 ? -1 : 1;
-    const sim = play({ seed: 5, lx: side * 0.075, ly: S });
+    const sim = play({ seed: 5, lx: side * (HW + 0.021), ly: S });
     expect(sim.edge).toBe('inside');
     expect(sim.shot!.azimuthDeg).toBeLessThan(0);
   });
@@ -94,7 +95,7 @@ describe('contact outcomes follow the geometry', () => {
       const probe = play({ seed, type: 'off', lx: 0, ly: S });
       computeBatPose(probe.batX, probe.batY, 1, pose);
       const side = pose.X.x > 0 ? -1 : 1;
-      for (const off of [0.062, 0.07, 0.078]) {
+      for (const off of [HW + 0.008, HW + 0.016, HW + 0.024]) {
         const sim = play({ seed, type: 'off', lx: side * off, ly: S });
         if (sim.outcome!.dismissal === 'played_on') playedOn++;
       }
@@ -153,13 +154,13 @@ describe('contact outcomes follow the geometry', () => {
       return contactQuality(c);
     };
     expect(q(0, S)).toBe(100);
-    expect(q(0.016, S)).toBeGreaterThanOrEqual(97);
-    expect(q(0.02, S)).toBeLessThan(97);
+    expect(q(HW * 0.29, S)).toBeGreaterThanOrEqual(97);
+    expect(q(HW * 0.37, S)).toBeLessThan(97);
     // the ellipse is far more forgiving along the blade than across it
     expect(q(0, S + 0.05)).toBeGreaterThan(q(0.03, S));
     expect(q(0.03, S)).toBe(q(-0.03, S));
     // assistance enlarges the ellipse transparently
-    c.lx = 0.02;
+    c.lx = HW * 0.37;
     c.ly = S;
     expect(contactQuality(c, 1.25)).toBeGreaterThan(contactQuality(c, 1));
   });
@@ -174,7 +175,7 @@ describe('catching', () => {
       const probe = play({ seed, type: 'off', lx: 0, ly: S });
       computeBatPose(probe.batX, probe.batY, 1, pose);
       const side = pose.X.x > 0 ? 1 : -1;
-      const sim = play({ seed, type: 'off', lx: side * 0.078, ly: S, force: 'catch' });
+      const sim = play({ seed, type: 'off', lx: side * (HW + 0.024), ly: S, force: 'catch' });
       if (!sim.events.some((e) => e.type === 'catchPlanned')) continue;
       tried++;
       if (sim.outcome!.type === 'caught') {
@@ -193,7 +194,7 @@ describe('catching', () => {
       const probe = play({ seed, type: 'off', lx: 0, ly: S });
       computeBatPose(probe.batX, probe.batY, 1, pose);
       const side = pose.X.x > 0 ? 1 : -1;
-      const sim = play({ seed, type: 'off', lx: side * 0.078, ly: S, force: 'drop' });
+      const sim = play({ seed, type: 'off', lx: side * (HW + 0.024), ly: S, force: 'drop' });
       if (!sim.events.some((e) => e.type === 'catchPlanned')) continue;
       expect(sim.dropped).toBe(true);
       expect(sim.outcome!.wicket).toBe(false);
@@ -251,7 +252,7 @@ describe('catching', () => {
       const probe = play({ seed, type: 'off', lx: 0, ly: S });
       computeBatPose(probe.batX, probe.batY, 1, pose);
       const side = pose.X.x > 0 ? 1 : -1;
-      const sim = play({ seed, type: 'off', speed: 105, lx: side * 0.0865, ly: S, force: 'catch' });
+      const sim = play({ seed, type: 'off', speed: 105, lx: side * (CFG.bat.halfWidth + 0.0325), ly: S, force: 'catch' });
       if (!sim.feather) continue;
       if (sim.outcome!.appeal === 'out') out++;
       if (sim.outcome!.appeal === 'notout') notout++;

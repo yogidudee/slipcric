@@ -37,7 +37,7 @@ export function computeBatPose(tx: number, ty: number, hand: Hand, out: BatPose)
   const b = CFG.bat;
   out.origin.set(tx, ty, b.planeZ);
   // keep the blade close to upright: only a fraction of the shoulder offset leans it
-  let dx = (b.pivotX * hand - tx) * 0.3;
+  let dx = b.pivotX * hand - tx;
   let dy = Math.max(0.3, b.pivotY - ty);
   const len = Math.hypot(dx, dy);
   dx /= len;

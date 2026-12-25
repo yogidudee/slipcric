@@ -667,9 +667,9 @@ export class Game {
     let ly = S;
     if (a === 'four') lx = 0.027;
     else if (a === 'good') lx = 0.041;
-    else if (a === 'outside') lx = side * 0.074;
-    else if (a === 'feather') lx = side * 0.0868;
-    else if (a === 'inside') lx = -side * 0.074;
+    else if (a === 'outside') lx = side * (CFG.bat.halfWidth + 0.02);
+    else if (a === 'feather') lx = side * (CFG.bat.halfWidth + 0.0328);
+    else if (a === 'inside') lx = -side * (CFG.bat.halfWidth + 0.02);
     else if (a === 'toe') ly = 0.02;
     else if (a === 'miss') lx = side * 0.3;
     if (sim.solveAim(lx, ly, _aim)) this.input.override = { x: _aim.x, y: _aim.y };
@@ -800,7 +800,7 @@ export class Game {
     // ---- landing marker (practice aid / dev)
     let showMarker = false;
     if (playing && this.dstate === 'live' && sim.phase === 'flight' && !sim.missed) {
-      if (sim.predictArrival(this.arrival) && ((aids && this.settings.showTrajectory) || dev.showTrail)) {
+      if (sim.predictArrival(this.arrival) && (this.settings.showTrajectory || dev.showTrail)) {
         showMarker = true;
         this.marker.position.set(this.arrival.x, this.arrival.y, CFG.bat.planeZ);
       }
