@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Sweet Spot – motion test</title>
+<style>
+  body { margin: 0; background: #0b1220; color: #fff; font: 16px/1.4 system-ui, sans-serif; padding: 24px 18px 60px; }
+  h1 { font-size: 20px; font-style: italic; margin: 0 0 4px; } h1 em { color: #c8f31d; }
+  p { color: #9fb0cc; margin: 6px 0 16px; }
+  #step { font-size: 26px; font-weight: 900; font-style: italic; text-transform: uppercase; color: #c8f31d; margin: 18px 0 6px; min-height: 66px; }
+  #hint { color: #cfd9ea; min-height: 44px; }
+  button { width: 100%; border: 0; border-radius: 14px; padding: 16px; font: italic 900 18px system-ui; text-transform: uppercase; background: #c8f31d; color: #0b1220; margin-top: 14px; }
+  button.alt { background: #1c2a44; color: #fff; }
+  pre { background: #050912; border-radius: 10px; padding: 12px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; color: #d7f76a; margin-top: 18px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>SWEET <em>SPOT</em> · motion test</h1>
+<p>Hold the phone the way you hold it as a bat. Do each movement once when asked, the way you naturally would. At the end, screenshot the green text (or tap Copy) and send it.</p>
+<div id="step">Ready</div>
+<div id="hint">Tap Start and allow motion access.</div>
+<button id="go">Start</button>
+<button id="redo" class="alt hidden">Redo this one</button>
+<pre id="out" class="hidden"></pre>
+<button id="copy" class="alt hidden">Copy result</button>
+<script>
+const STEPS = [
+  ['HOLD', 'Hold still', 'Keep the phone still in your batting grip for two seconds.'],
+  ['RIGHT', 'Swing to the RIGHT', 'Play one shot to your right-hand side.'],
+  ['LEFT', 'Swing to the LEFT', 'Play one shot to your left-hand side.'],
+  ['STRAIGHT', 'Straight drive', 'Play one full shot straight back down the pitch.'],
+  ['SCOOP', 'Scoop', 'Flick from the bottom up, as if lifting the ball over the keeper.'],
+  ['TAP', 'Gentle push', 'A small soft push, like a tap for a single.'],
+];
+const $ = (id) => document.getElementById(id);
+let i = -1, rec = null, lines = [], grav = { x: 0, y: 0, z: 0 }, ori = { b: 0, g: 0 }, quiet = 0, last = 0, holdT = 0;
+const f = (n) => (Math.round(n * 10) / 10).toString();
+function next() {
+  i++;
+  $('redo').classList.toggle('hidden', i < 1 || i >= STEPS.length);
+  if (i >= STEPS.length) return finish();
+  $('step').textContent = STEPS[i][1];
+  $('hint').textContent = STEPS[i][2];
+  rec = { n: 0, sx: 0, sy: 0, sz: 0, w: 0, peak: 0, t: 0, ax: 0, ay: 0, az: 0, started: false, first: null };
+  quiet = 0; holdT = 0;
+}
+function finish() {
+  $('step').textContent = 'Done';
+  $('hint').textContent = 'Screenshot the green text below, or tap Copy, and send it.';
+  $('copy').classList.remove('hidden');
+}
+function commit() {
+  const r = rec, s = STEPS[i];
+  const w = r.w || 1;
+  lines.push(`${s[0]} rot[x,y,z]=${f(r.sx / w)},${f(r.sy / w)},${f(r.sz / w)} first=${r.first ? r.first.map(f).join(',') : '-'} peak=${f(r.peak)} ms=${Math.round(r.t * 1000)} acc=${f(r.ax / (r.n || 1))},${f(r.ay / (r.n || 1))},${f(r.az / (r.n || 1))}`);
+  show();
+  rec = null;
+  setTimeout(next, 700);
+}
+function show() {
+  const o = $('out');
+  o.classList.remove('hidden');
+  o.textContent = [`v2 angle=${(screen.orientation && screen.orientation.angle) || window.orientation || 0} ua=${/iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other'}`, ...lines].join('\n');
+}
+function onMotion(e) {
+  const now = performance.now(), dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+  last = now;
+  const g = e.accelerationIncludingGravity || {}, r = e.rotationRate || {}, a = e.acceleration || {};
+  grav = { x: g.x || 0, y: g.y || 0, z: g.z || 0 };
+  if (!rec) return;
+  const rx = r.alpha || 0, ry = r.beta || 0, rz = r.gamma || 0, sp = Math.hypot(rx, ry, rz);
+  if (STEPS[i][0] === 'HOLD') {
+    holdT += dt;
+    if (holdT > 2) { lines.push(`HOLD grav[x,y,z]=${f(grav.x)},${f(grav.y)},${f(grav.z)} beta=${f(ori.b)} gamma=${f(ori.g)}`); show(); rec = null; setTimeout(next, 400); }
+    return;
+  }
+  const TH = STEPS[i][0] === 'TAP' ? 50 : 100;
+  if (sp > TH) {
+    if (!rec.started) { rec.started = true; }
+    if (!rec.first && sp > TH * 1.5) rec.first = [rx, ry, rz];
+    rec.sx += rx * sp * dt; rec.sy += ry * sp * dt; rec.sz += rz * sp * dt; rec.w += sp * dt;
+    rec.peak = Math.max(rec.peak, sp); rec.t += dt; rec.n++;
+    rec.ax += a.x || 0; rec.ay += a.y || 0; rec.az += a.z || 0;
+    quiet = 0;
+  } else if (rec.started) {
+    quiet += dt;
+    if (quiet > 0.35) commit();
+  }
+}
+$('go').onclick = async () => {
+  try {
+    if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission();
+    if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission();
+  } catch (err) { $('hint').textContent = 'Motion access was refused: ' + err; return; }
+  window.addEventListener('devicemotion', onMotion);
+  window.addEventListener('deviceorientation', (e) => { ori = { b: e.beta || 0, g: e.gamma || 0 }; });
+  $('go').classList.add('hidden');
+  lines = []; i = -1; next();
+};
+$('redo').onclick = () => { if (lines.length && !rec) lines.pop(); else if (i > 0 && rec && !rec.started) { lines.pop(); i--; } i--; next(); };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('out').textContent); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Select the text and copy'; } };
+</script>
+</body>
+</html>
