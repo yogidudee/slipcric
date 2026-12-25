@@ -353,3 +353,13 @@ describe('swing intent', () => {
     expect(leg.shot!.azimuthDeg).toBeLessThan(-30);
   });
 });
+
+describe('swing power', () => {
+  it('a gentle push on a middled ball is a tap along the ground, a full swing is six', () => {
+    const run = (power: number) => play({ seed: 11, lx: 0, ly: S, setup: (s) => (s.swingIntent = { dir: 0.5, power }) });
+    expect(run(0.1).shot!.kind).toBe('good');
+    expect(run(0.45).shot!.kind).toBe('four');
+    expect(run(0.9).shot!.kind).toBe('six');
+    expect(run(0.1).outcome!.runs).toBeLessThanOrEqual(3);
+  });
+});

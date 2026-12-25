@@ -99,7 +99,15 @@ export function computeShot(
   }
 
   const S = CFG.shot;
-  const tier = tierOf(quality);
+  let tier = tierOf(quality);
+  if (swing) {
+    // how hard the phone was swung sets how big the shot is: a little push is a tap for
+    // a single, a full swing clears the rope - as long as the contact was good enough
+    const p = swing.power;
+    if (tier === 'perfect') tier = p > 0.6 ? 'perfect' : p > 0.28 ? 'excellent' : 'good';
+    else if (tier === 'excellent') tier = p > 0.75 ? 'perfect' : p > 0.3 ? 'excellent' : 'good';
+    else if (tier === 'good' && p > 0.7) tier = 'excellent';
+  }
   const bx = c.point.x * hand;
   const lxWorld = c.lx * pose.X.x * hand;
   // where the ball was and which half of the blade it met decide the direction
@@ -158,7 +166,7 @@ export function computeShot(
     speed = lerp(S.weakSpeedMin, S.weakSpeedMax, clamp((quality - 20) / 50, 0, 1));
   }
 
-  if (swing && (kind === 'four' || kind === 'good')) speed *= lerp(0.75, 1, swing.power);
+  if (swing && kind === 'good') speed *= lerp(0.55, 1.1, clamp(swing.power / 0.35, 0, 1));
   const ce = Math.cos(elev * DEG);
   velOut.set(Math.sin(az * DEG) * hand * ce * speed, Math.sin(elev * DEG) * speed, -Math.cos(az * DEG) * ce * speed);
   return { kind, azimuthDeg: az, elevationDeg: elev, speed };

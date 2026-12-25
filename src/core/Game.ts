@@ -661,6 +661,8 @@ export class Game {
   }
 
   private deliveryId = 0;
+  private guardK = 1;
+  private tapT = 0;
   private sweep: { dir: number; off: number } | null = null;
 
   /**
@@ -761,7 +763,19 @@ export class Game {
       this.autopilot();
       this.input.update(dt, this.cams.camera);
       this.updateSweep(dt);
-      sim.setBatTarget(this.input.target.x, this.input.target.y);
+      // between balls the batsman just stands in his guard tapping the bat; the player's
+      // input only takes the bat once the ball is on its way
+      const idle = (this.dstate === 'between' || this.dstate === 'runup') && !this.input.override;
+      this.guardK = idle ? 1 : Math.max(0, this.guardK - dt / 0.22);
+      if (this.guardK > 0) {
+        this.tapT += dt;
+        const ph = this.tapT % 1.9;
+        const tap = ph < 0.72 ? Math.max(0, Math.sin(ph * 8.7)) : 0;
+        const gx = (CFG.bat.neutralX + 0.06) * this.hand;
+        const gy = CFG.bat.minY + 0.02 + tap * 0.1;
+        const k = this.guardK * this.guardK * (3 - 2 * this.guardK);
+        sim.setBatTarget(gx * k + this.input.target.x * (1 - k), gy * k + this.input.target.y * (1 - k));
+      } else sim.setBatTarget(this.input.target.x, this.input.target.y);
 
       // ---- delivery state machine
       if (this.dstate === 'between') {
@@ -863,7 +877,7 @@ export class Game {
     const mo = this.input.motion;
     if (playing && !this.input.override && this.input.scheme === 'motion' && mo.status === 'active' && mo.calibration.calibrated) {
       const tc = this.dstate === 'live' && sim.phase === 'flight' && !sim.missed ? sim.timeToContact : sim.contactTime >= 0 && this.dstate !== 'between' && this.dstate !== 'runup' ? 0 : 1;
-      const free = smoothstep(0.08, 0.35, tc);
+      const free = smoothstep(0.08, 0.35, tc) * (1 - this.guardK);
       const p = (mo.settings.invertY ? mo.tilt.pitch : -mo.tilt.pitch) * (Math.PI / 180);
       lift = clamp(p * 1.6, -0.35, 1.9) * free;
       roll = clamp(-mo.tilt.roll * (Math.PI / 180) * 0.9, -0.9, 0.9) * free;

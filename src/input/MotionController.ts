@@ -139,11 +139,18 @@ export class MotionController {
     this.hasGyro = true;
     const ang = screenAngle();
     // lateral = rotation about the screen's up axis plus roll in the screen plane
+    // browsers report rotationRate as alpha = about x, beta = about y, gamma = about z
+    // (device axes: x right, y to the top of the phone, z out of the screen)
+    const rx = r.alpha;
+    const ry = r.beta;
+    const rz = r.gamma;
     let lat: number;
     let fwd: number;
-    if (ang === 90) { lat = r.beta + r.alpha; fwd = -r.gamma; }
-    else if (ang === 270 || ang === -90) { lat = -r.beta + r.alpha; fwd = r.gamma; }
-    else { lat = r.gamma + r.alpha; fwd = r.beta; }
+    // swinging the arms from right to left carries the phone anticlockwise seen from above
+    // (+y) and tips its top to the left (+z); so "towards the right" is the negative of both
+    if (ang === 90) { lat = -(rx + rz); fwd = ry; }
+    else if (ang === 270 || ang === -90) { lat = -(-rx + rz); fwd = -ry; }
+    else { lat = -(ry + rz); fwd = rx; }
     this.feedSwing(lat, fwd, performance.now());
   }
 

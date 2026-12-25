@@ -128,8 +128,8 @@ export const CFG = {
     dCutoff: 1.2,
     calibrationSamples: 45,
     /** gyro speed (deg/s) that counts as a swing, and the speed of a full-blooded one */
-    swingStartDps: 170,
-    swingFullDps: 650,
+    swingStartDps: 110,
+    swingFullDps: 560,
     /** a swing must have happened within this long (s) before the ball meets the bat */
     swingWindow: 0.45,
     /** sweep timing: ideal time before contact to start the swing (s), the window that
