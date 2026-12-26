@@ -298,7 +298,17 @@ export class PlayerSkin {
         drop.push(o);
         return;
       }
-      m.material = o.name === 'jersey' ? jerseyMaterial(kit) : material(l[0], l[1], l[2] ?? 0);
+      // an authored model may ship relief, roughness and occlusion maps: keep them, the kit only sets colour and print
+      const src = m.material as MeshStandardMaterial;
+      let mat = o.name === 'jersey' ? jerseyMaterial(kit) : material(l[0], l[1], l[2] ?? 0);
+      if (src && (src.normalMap || src.roughnessMap || src.aoMap)) {
+        mat = mat.clone();
+        mat.normalMap = src.normalMap;
+        mat.roughnessMap = src.roughnessMap;
+        mat.aoMap = src.aoMap;
+        if (src.roughnessMap) mat.roughness = 1;
+      }
+      m.material = mat;
       m.castShadow = true;
       m.receiveShadow = false;
       m.frustumCulled = false; // bounds are for the bind pose, and the pose moves a long way

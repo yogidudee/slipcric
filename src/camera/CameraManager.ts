@@ -13,6 +13,11 @@ const _pos = new Vector3();
  * bat, never the view) with only a trace of breathing. Cinematic shots blend in over a
  * fraction of a second instead of cutting, and always keep the ball in frame.
  */
+const _try = new Vector3();
+const _side = new Vector3();
+/** [sideways m, up m] offsets tried in order when a camera is obstructed */
+const CANDIDATES: [number, number][] = [[0, 0], [0, 1.8], [2.5, 0.9], [-2.5, 0.9], [4.5, 1.8], [-4.5, 1.8], [0, 4.5], [7, 3], [-7, 3]];
+
 export class CameraManager {
   camera = new PerspectiveCamera(CFG.camera.fov, 16 / 9, 0.05, 1500);
   mode: CameraMode = 'menu';
@@ -32,6 +37,50 @@ export class CameraManager {
   private focus = new Vector3();
   private smoothBall = new Vector3();
   aspect = 16 / 9;
+
+  /** players the broadcast cameras must not sit behind (their ground positions) */
+  blockers: { position: Vector3 }[] = [];
+  private avoid = new Vector3();
+  private avoidGoal = new Vector3();
+
+  /** is the line of sight from `pos` to `look` clear of players, and is nobody filling the frame? */
+  private clear(pos: Vector3, look: Vector3) {
+    const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    for (const b of this.blockers) {
+      const p = b.position;
+      // whoever has the ball is the subject, not an obstruction
+      if (Math.hypot(p.x - look.x, p.z - look.z) < 1.3) continue;
+      const t = clamp(((p.x - pos.x) * dx + (p.z - pos.z) * dz) / (dx * dx + dz * dz || 1), 0, Math.min(1, 14 / len));
+      const along = t * len;
+      const h = Math.hypot(pos.x + dx * t - p.x, pos.z + dz * t - p.z);
+      const y = pos.y + dy * t;
+      // close to the lens a body fills the picture, so keep a wider berth there
+      const radius = along < 5 ? 1.5 : along < 9 ? 0.9 : 0.55;
+      if (h < radius && y < 2.3) return false;
+    }
+    return true;
+  }
+
+  /** shift an obstructed broadcast camera up and/or sideways to the nearest clear spot */
+  private unblock(pos: Vector3, look: Vector3, dt: number) {
+    _try.copy(pos).add(this.avoidGoal);
+    if (!this.clear(_try, look) || (this.avoidGoal.lengthSq() > 0 && this.clear(pos, look))) {
+      _side.set(look.z - pos.z, 0, pos.x - look.x).normalize();
+      this.avoidGoal.set(0, 0, 0);
+      for (const [s, u] of CANDIDATES) {
+        _try.copy(pos).addScaledVector(_side, s);
+        _try.y += u;
+        if (this.clear(_try, look)) {
+          this.avoidGoal.copy(_side).multiplyScalar(s);
+          this.avoidGoal.y = u;
+          break;
+        }
+      }
+    }
+    this.avoid.lerp(this.avoidGoal, 1 - Math.exp(-3.5 * dt));
+    pos.add(this.avoid);
+  }
 
   constructor() {
     this.setHand(1);
@@ -119,6 +168,9 @@ export class CameraManager {
         _look.copy(this.focus);
         break;
     }
+
+    if (this.mode === 'follow' || this.mode === 'slips') this.unblock(_pos, _look, dt);
+    else this.avoid.set(0, 0, 0), this.avoidGoal.set(0, 0, 0);
 
     if (this.blend < 1) {
       this.blend = Math.min(1, this.blend + dt / Math.max(0.01, this.blendDur));

@@ -151,6 +151,7 @@ export class Game {
       this.fielders.push(v);
       this.scene.add(v.rig.root, v.shadow);
     });
+    this.cams.blockers = [this.bowler, this.umpire, this.nonStriker, this.striker, ...this.fielders].map((p) => p.rig.root);
     this.stumpsFar.sync(this.farState);
 
     this.input = new InputManager(canvas);
