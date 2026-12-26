@@ -1,3 +1,4 @@
+import { FIELD_BOX } from '../systems/CatchingSystem';
 import { TURF, TurfArena, createTurfLighting } from '../environment/TurfArena';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { syncPlayerModels } from '../animation/PlayerModel';
@@ -135,6 +136,7 @@ export class Game {
       pmrem.dispose();
     });
 
+    FIELD_BOX.on = this.turf;
     if (this.turf) {
       // night under LED floodlights: the photographed surroundings are only a dim backdrop beyond the nets
       this.scene.background = new Color(0x05070a);

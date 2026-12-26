@@ -32,6 +32,23 @@ export class InputManager {
   constructor(el: HTMLElement) {
     this.mouse = new MouseController(el);
     this.touch = new TouchController(el);
+    // a quick flick of the thumb is a stroke too: straight up is the straight drive,
+    // angled left or right places it, and a faster flick hits harder
+    let sx = 0, sy = 0, st = 0, sid = -1;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      sid = e.pointerId; sx = e.clientX; sy = e.clientY; st = performance.now();
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== sid || this.scheme !== 'motion') return;
+      sid = -1;
+      const dx = e.clientX - sx, dy = sy - e.clientY, dt = performance.now() - st;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 40 || dt > 600 || dy < Math.abs(dx) * 0.25) return;
+      const dir = Math.abs(dx) < dy * 0.22 ? 0 : Math.max(-1, Math.min(1, (dx / (Math.abs(dx) + dy * 0.6)) * 1.25));
+      const speed = dist / Math.max(16, dt); // px per ms
+      this.motion.injectSwing(dir, Math.max(0.3, Math.min(1, (speed - 0.3) / 1.6)));
+    });
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     this.scheme = coarse ? 'touch' : 'mouse';
   }

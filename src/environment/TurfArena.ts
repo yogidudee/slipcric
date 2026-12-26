@@ -108,7 +108,7 @@ function clothTexture() {
 
 /**
  * Night box-cricket arena: striped synthetic turf, a rubber mat pitch, nylon nets on steel
- * posts, shade cloth, a truss roof in corrugated sheet and LED floodlights.
+ * posts, shade cloth, a and LED floodlights on poles under an open sky.
  */
 export class TurfArena {
   group = new Group();
@@ -173,7 +173,6 @@ export class TurfArena {
       quad([HW, 0, Z0], [HW, 0, Z1], [HW, H, Z1], [HW, H, Z0], C),
       quad([-HW, 0, Z1], [HW, 0, Z1], [HW, H, Z1], [-HW, H, Z1], C),
       quad([-HW, 0, Z0], [HW, 0, Z0], [HW, H, Z0], [-HW, H, Z0], C),
-      quad([-HW, H, Z0], [HW, H, Z0], [HW, H, Z1], [-HW, H, Z1], C),
     ]);
     const netMesh = new Mesh(nets, net);
     netMesh.renderOrder = 2;
@@ -196,67 +195,31 @@ export class TurfArena {
     const posts: P[] = [];
     for (let z = Z0; z >= Z1 - 0.01; z -= (Z0 - Z1) / 6) posts.push([-HW, 0, z], [HW, 0, z]);
     for (const px of [-7, 0, 7]) posts.push([px, 0, Z1], [px, 0, Z0]);
-    const post = new InstancedMesh(new CylinderGeometry(0.07, 0.07, 10, 10), steel, posts.length);
+    const post = new InstancedMesh(new CylinderGeometry(0.07, 0.07, H + 0.15, 10), steel, posts.length);
     const pad = new InstancedMesh(new CylinderGeometry(0.16, 0.16, 1.8, 12), new MeshStandardMaterial({ color: 0xe0621f, roughness: 0.7 }), posts.length);
     const m4 = new Matrix4();
     posts.forEach((p, i) => {
-      post.setMatrixAt(i, m4.makeTranslation(p[0], 5, p[2]));
+      post.setMatrixAt(i, m4.makeTranslation(p[0], (H + 0.15) / 2, p[2]));
       pad.setMatrixAt(i, m4.makeTranslation(p[0], 0.9, p[2]));
     });
     post.castShadow = true;
     g.add(post, pad);
 
-    // ---- roof: trusses, purlins and corrugated sheet
-    const EAVE = 9.4;
-    const RIDGE = 12.4;
-    const RW = HW + 1.6;
-    const frame: BufferGeometry[] = [];
-    const bays = 10;
-    for (let i = 0; i <= bays; i++) {
-      const z = Z0 + 1 + ((Z1 - 2 - (Z0 + 1)) * i) / bays;
-      frame.push(beam([-RW, EAVE - 0.9, z], [RW, EAVE - 0.9, z], 0.1));
-      frame.push(beam([-RW, EAVE, z], [0, RIDGE, z], 0.1), beam([RW, EAVE, z], [0, RIDGE, z], 0.1));
-      const n = 8;
-      for (let k = 0; k <= n; k++) {
-        const xa = -RW + ((RW * 2) * k) / n;
-        const ya = EAVE + (RIDGE - EAVE) * (1 - Math.abs(xa) / RW);
-        frame.push(beam([xa, EAVE - 0.9, z], [xa, ya, z], 0.06));
-        if (k < n) {
-          const xb = -RW + ((RW * 2) * (k + 1)) / n;
-          const yb = EAVE + (RIDGE - EAVE) * (1 - Math.abs(xb) / RW);
-          frame.push(k < n / 2 ? beam([xa, EAVE - 0.9, z], [xb, yb, z], 0.05) : beam([xa, ya, z], [xb, EAVE - 0.9, z], 0.05));
-        }
-      }
-    }
-    for (let k = 0; k <= 8; k++) {
-      const xa = -RW + ((RW * 2) * k) / 8;
-      const ya = EAVE + (RIDGE - EAVE) * (1 - Math.abs(xa) / RW) + 0.06;
-      frame.push(beam([xa, ya, Z0 + 1], [xa, ya, Z1 - 2], 0.06));
-    }
-    g.add(new Mesh(mergeGeometries(frame), steel));
-    const sheet = new MeshStandardMaterial({ map: tile('./textures/roof_color.jpg', true), normalMap: tile('./textures/roof_normal.jpg', false), roughness: 0.6, metalness: 0.3, side: DoubleSide, emissive: 0x3a4048, emissiveMap: tile('./textures/roof_color.jpg', true) });
-    g.add(new Mesh(mergeGeometries([
-      quad([-RW, EAVE + 0.12, Z0 + 2], [-RW, EAVE + 0.12, Z1 - 3], [0, RIDGE + 0.12, Z1 - 3], [0, RIDGE + 0.12, Z0 + 2], 2.2),
-      quad([RW, EAVE + 0.12, Z0 + 2], [RW, EAVE + 0.12, Z1 - 3], [0, RIDGE + 0.12, Z1 - 3], [0, RIDGE + 0.12, Z0 + 2], 2.2),
-    ]), sheet));
-
-    // ---- LED floodlights hung from the trusses
+    // ---- open to the night sky: LED floodlights on tall poles outside the side nets
+    const EAVE = 13;
     const lampGeo: BufferGeometry[] = [];
     const glowGeo: BufferGeometry[] = [];
     const housing: BufferGeometry[] = [];
-    for (const lz of [2, -10, -22, -34]) {
-      for (const lx of [-9.5, 9.5]) {
-        const lamp = new BoxGeometry(1.1, 0.06, 0.7);
-        lamp.rotateZ(lx > 0 ? 0.5 : -0.5);
-        lamp.translate(lx, EAVE - 1.25, lz);
-        lampGeo.push(lamp);
-        const box = new BoxGeometry(1.2, 0.16, 0.8);
-        box.rotateZ(lx > 0 ? 0.5 : -0.5);
-        box.translate(lx + (lx > 0 ? 0.04 : -0.04), EAVE - 1.16, lz);
-        housing.push(box, beam([lx, EAVE - 1.1, lz], [lx, EAVE - 0.9, lz], 0.07));
-        const gl = new PlaneGeometry(2.6, 2.6);
-        gl.translate(lx, EAVE - 1.3, lz);
-        glowGeo.push(gl);
+    for (const lz of [4, -16, -37]) {
+      for (const lx of [-(HW + 1.2), HW + 1.2]) {
+        const s = Math.sign(lx);
+        housing.push(new CylinderGeometry(0.1, 0.14, EAVE, 10).translate(lx, EAVE / 2, lz), beam([lx - s * 0.1, EAVE - 0.1, lz], [lx - s * 1.1, EAVE - 0.1, lz], 0.08));
+        for (const dz of [-0.75, 0.75]) {
+          const lamp = new BoxGeometry(1.0, 0.05, 0.62).rotateZ(s * 0.75).translate(lx - s * 0.75, EAVE - 0.38, lz + dz);
+          lampGeo.push(lamp);
+          housing.push(new BoxGeometry(1.08, 0.14, 0.7).rotateZ(s * 0.75).translate(lx - s * 0.7, EAVE - 0.31, lz + dz));
+        }
+        glowGeo.push(new PlaneGeometry(4.2, 4.2).translate(lx - s * 0.75, EAVE - 0.4, lz));
       }
     }
     const lampMat = new MeshBasicMaterial({ color: 0xffffff, toneMapped: false });

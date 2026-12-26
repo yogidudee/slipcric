@@ -25,6 +25,7 @@ import {
   beginChase,
   createFielders,
   placeField,
+  FIELD_BOX,
   planCatch,
   planChase,
   planKeeperTake,
@@ -324,6 +325,7 @@ export class DeliverySim {
       if (this.chasePlan && !this.boundaryDone) updateChase(this.chasePlan, b, dt);
       else if (this.chasePlan) updateChase(this.chasePlan, b, dt);
       this.checkStandCollision();
+      this.checkNets();
       this.linger -= dt;
       if (this.linger <= 0 && this.appealWait < 0) this.die();
       return;
@@ -372,15 +374,16 @@ export class DeliverySim {
     // boundary
     if (this.contact && !this.boundaryDone) {
       const rad = Math.hypot(b.pos.x, b.pos.z - CFG.world.fieldCenterZ);
-      if (rad >= CFG.world.boundaryRadius) {
+      const B = FIELD_BOX;
+      if (B.on ? Math.abs(b.pos.x) >= B.hw - 0.15 || b.pos.z <= B.z1 + 0.15 || b.pos.z >= B.z0 - 0.15 : rad >= CFG.world.boundaryRadius) {
         this.boundaryDone = true;
         const six = b.bounces === 0 && !b.rolling;
         this.events.push({ type: 'boundary', runs: six ? 6 : 4 });
         const dist = this.distanceFromBat();
         if (six) {
-          this.finish(this.makeOutcome('six', 6, false, '', 'SIX', this.quality >= CFG.contact.six ? 'Perfect middle' : 'All the way'), 2.4);
+          this.finish(this.makeOutcome('six', 6, false, '', 'SIX', FIELD_BOX.on ? 'Into the net on the full' : this.quality >= CFG.contact.six ? 'Perfect middle' : 'All the way'), FIELD_BOX.on ? 1.3 : 2.4);
         } else {
-          const o = this.makeOutcome('four', 4, false, '', 'FOUR', this.edge ? 'Edged away to the rope' : this.dropped ? 'Dropped, and it runs away' : 'Timed through the gap');
+          const o = this.makeOutcome('four', 4, false, '', 'FOUR', FIELD_BOX.on ? 'Along the turf into the net' : this.edge ? 'Edged away to the rope' : this.dropped ? 'Dropped, and it runs away' : 'Timed through the gap');
           o.distance = dist;
           this.finish(o, 0.9);
         }
@@ -603,6 +606,27 @@ export class DeliverySim {
     else detail = `Worked away for ${runs}`;
     const head = this.dropped ? 'DROPPED' : runs > 0 ? `${runs} RUN${runs > 1 ? 'S' : ''}` : 'DOT BALL';
     this.finish(this.makeOutcome(runs > 0 ? 'runs' : 'dot', runs, false, '', head, detail), 0.4);
+  }
+
+  /** nylon nets: the ball dies against them and drops */
+  private checkNets() {
+    const B = FIELD_BOX;
+    const b = this.ball;
+    if (!B.on || b.held) return;
+    const p = b.pos;
+    if (p.y > B.h + 0.5) return; // cleared the top of the net
+    if (Math.abs(p.x) > B.hw - 0.1) {
+      p.x = Math.sign(p.x) * (B.hw - 0.1);
+      b.vel.x *= -0.12;
+      b.vel.z *= 0.35;
+      b.vel.y *= 0.5;
+    }
+    if (p.z < B.z1 + 0.1 || p.z > B.z0 - 0.1) {
+      p.z = p.z < 0 ? B.z1 + 0.1 : B.z0 - 0.1;
+      b.vel.z *= -0.12;
+      b.vel.x *= 0.35;
+      b.vel.y *= 0.5;
+    }
   }
 
   private checkStandCollision() {

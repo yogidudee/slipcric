@@ -44,5 +44,4 @@ All from Poly Haven (https://polyhaven.com), released under CC0 1.0:
 - `pitch_detail.jpg`, `pitch_normal.jpg` — "Dry Ground 01", used as grain and crack relief on the pitch.
 - `concrete_normal.jpg` — "Concrete Wall 008", relief on the stands.
 - `night_1k.hdr` — "Preller Drive": night backdrop and ambient light for the turf arena.
-- `roof_color.jpg`, `roof_normal.jpg` — "Corrugated Iron 02": turf arena roof sheeting.
 - `mat_color.jpg`, `mat_normal.jpg` — "Rubberized Track": turf arena pitch mat.

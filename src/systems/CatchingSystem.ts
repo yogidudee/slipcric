@@ -110,6 +110,9 @@ export function createFielders(): FielderState[] {
 }
 
 /** Place the field. The cordon stands deeper for quicker bowling, as it does in a real match. */
+/** set by a netted venue: the field is squeezed inside the box and the nets, not a rope, are the boundary */
+export const FIELD_BOX = { on: false, hw: 14, z0: 9, z1: -42, h: 8 };
+
 export function placeField(fielders: FielderState[], hand: Hand, speedKmh: number) {
   const kd = lerp(4.6, 10, clamp((speedKmh - 70) / 70, 0, 1));
   const P: Record<FielderRole, [number, number]> = {
@@ -128,6 +131,11 @@ export function placeField(fielders: FielderState[], hand: Hand, speedKmh: numbe
   for (const f of fielders) {
     const p = P[f.role];
     f.home.set(p[0] * (f.role === 'bowler' ? 1 : hand), 0, p[1]);
+    if (FIELD_BOX.on && f.role !== 'bowler') {
+      // same angle from the bat, pulled in until it stands a couple of metres off the net
+      const zl = f.home.z > 0 ? FIELD_BOX.z0 - 2 : -(FIELD_BOX.z1 + 3);
+      f.home.multiplyScalar(Math.min(1, (FIELD_BOX.hw - 2.2) / Math.max(0.01, Math.abs(f.home.x)), zl / Math.max(0.01, Math.abs(f.home.z))));
+    }
     resetFielder(f);
   }
 }
