@@ -44,7 +44,7 @@ export class Umpire {
 
 /** Non-striker backing up at the bowler's end, bat in hand. */
 export class NonStriker {
-  rig = new CharacterRig(batsmanKit({ skin: 0x8d5524, detail: 'low' }));
+  rig = new CharacterRig(batsmanKit({ skin: 0x8d5524, detail: 'low', number: 33, name: 'J. OKERO' }));
   shadow = blobShadow();
   private t = 0;
 

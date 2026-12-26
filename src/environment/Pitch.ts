@@ -19,9 +19,9 @@ export function createPitch(): Mesh {
   const rnd = prand(42);
 
   const base = g.createLinearGradient(0, 0, W, 0);
-  base.addColorStop(0, '#bfae7c');
-  base.addColorStop(0.5, '#d2c392');
-  base.addColorStop(1, '#bcab78');
+  base.addColorStop(0, '#ab9668');
+  base.addColorStop(0.5, '#bda977');
+  base.addColorStop(1, '#a89365');
   g.fillStyle = base;
   g.fillRect(0, 0, W, H);
   // rolled-in mottling

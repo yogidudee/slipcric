@@ -88,9 +88,10 @@ export type SimEvent =
 export function standHeight(rad: number): number {
   if (rad < 69.5) return 0;
   if (rad < 71) return 2.2;
-  if (rad < 90) return 2.2 + (rad - 71) * 0.52;
-  if (rad < 107) return 15 + (rad - 90) * 0.72;
-  return 34;
+  if (rad < 85) return 2.2 + (rad - 71) * 0.5; // lower tier
+  if (rad < 96) return 12.4 + (rad - 85) * 0.6; // middle tier, above the hospitality level
+  if (rad < 109) return 22 + (rad - 96) * 0.78; // upper tier
+  return 36;
 }
 
 const _pose = createBatPose();

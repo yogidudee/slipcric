@@ -59,6 +59,9 @@ export interface Kit {
   hat?: boolean; // wide-brimmed umpire hat
   build?: number; // 0.9 slim .. 1.1 broad
   height?: number;
+  number?: number;
+  name?: string;
+  sponsor?: string;
   /** 'high' for characters the camera gets close to */
   detail?: 'high' | 'low';
 }

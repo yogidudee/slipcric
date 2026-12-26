@@ -117,14 +117,14 @@ function spectatorGeometry(): BufferGeometry {
     g.setAttribute('aPart', new BufferAttribute(new Float32Array(g.attributes.position.count).fill(p), 1));
     return g;
   };
-  const torso = new CylinderGeometry(0.2, 0.17, 0.56, 7, 1);
+  const torso = new CylinderGeometry(0.2, 0.17, 0.56, 5, 1);
   torso.scale(1, 1, 0.62);
   torso.translate(0, 0.0, 0);
-  const head = new SphereGeometry(0.105, 7, 5);
+  const head = new SphereGeometry(0.105, 5, 3);
   head.scale(0.92, 1.12, 1);
   head.translate(0, 0.42, 0.01);
   const arm = (s: number) => {
-    const a = new CylinderGeometry(0.05, 0.045, 0.42, 5, 1);
+    const a = new CylinderGeometry(0.05, 0.045, 0.42, 3, 1);
     a.translate(s * 0.24, 0.02, 0.03);
     return a;
   };

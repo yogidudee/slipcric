@@ -18,6 +18,7 @@ import {
   TorusGeometry,
   Vector2,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CFG } from '../core/Config';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
 import { createGrass } from './Grass';
@@ -94,6 +95,7 @@ export class Stadium {
   private screenCtx: CanvasRenderingContext2D;
   private screenTex: CanvasTexture;
   private boardsTex = boardsTexture();
+  private ribbonTex!: CanvasTexture;
   private excite = 0;
   private exciteTarget = 0;
   private time = 0;
@@ -120,37 +122,138 @@ export class Stadium {
     boards.position.set(0, 0.5, cz);
     g.add(boards);
 
-    // ---- stands (lathe profiles around the ground) ----
-    const concrete = new MeshStandardMaterial({ color: 0x8e9299, roughness: 0.9, side: DoubleSide });
+    // ---- the bowl: three seating tiers, a glazed hospitality level, cantilever roof ----
+    const concrete = new MeshStandardMaterial({ color: 0xa3a6a8, roughness: 0.92, side: DoubleSide });
+    const concreteDark = new MeshStandardMaterial({ color: 0x6d7175, roughness: 0.95, side: DoubleSide });
     const dark = new MeshStandardMaterial({ color: 0x1b2333, roughness: 0.85, side: DoubleSide });
-    const lathe = (pts: [number, number][], mat: MeshStandardMaterial | MeshLambertMaterial, seg = 96) => {
-      const m = new Mesh(new LatheGeometry(pts.map((p) => new Vector2(p[0], p[1])), seg), mat);
+    const steel = new MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.45, metalness: 0.7 });
+    const steelDark = new MeshStandardMaterial({ color: 0x4b525c, roughness: 0.5, metalness: 0.6 });
+    const glass = new MeshStandardMaterial({ color: 0x1d3145, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.6, side: DoubleSide });
+    const lathe = (pts: [number, number][], mat: MeshStandardMaterial | MeshLambertMaterial, seg = 128, phi0 = 0, phiLen = Math.PI * 2) => {
+      const m = new Mesh(new LatheGeometry(pts.map((p) => new Vector2(p[0], p[1])), seg, phi0, phiLen), mat);
       m.position.set(0, 0, cz);
       g.add(m);
       return m;
     };
-    lathe([[67.9, 0], [69.5, 0], [69.5, 2.2], [71, 2.2]], dark);
-    const crowdA = crowdTexture(3);
-    crowdA.repeat.set(46, 1);
-    const crowdB = crowdTexture(17, 0.82);
-    crowdB.repeat.set(56, 1);
-    lathe([[71, standHeight(71)], [90, standHeight(89.99)]], new MeshLambertMaterial({ map: crowdA, side: DoubleSide }));
-    lathe([[90, standHeight(89.99)], [90, 15]], new MeshStandardMaterial({ color: 0x0f1a30, emissive: 0xc8f31d, emissiveIntensity: 0.05, side: DoubleSide }));
-    lathe([[90, 15], [107, standHeight(106.99)]], new MeshLambertMaterial({ map: crowdB, side: DoubleSide }));
-    lathe([[107, standHeight(106.99)], [107, 36]], concrete);
-    // cantilever roof
-    lathe([[92, 33.5], [109, 37.5], [110, 36.8], [92.5, 33]], new MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.5, metalness: 0.2, side: DoubleSide }));
-    // roof trusses
-    const truss = new InstancedMesh(new BoxGeometry(0.5, 0.5, 18), new MeshStandardMaterial({ color: 0x3a4250, roughness: 0.6 }), 48);
+    /** n copies round the ground; local +z points away from the middle, +x along the stand */
     const m4 = new Matrix4();
-    const tilt = new Matrix4().makeRotationX(-0.23);
-    for (let i = 0; i < 48; i++) {
-      const a = (i / 48) * Math.PI * 2;
-      m4.makeRotationY(a).multiply(tilt);
-      m4.setPosition(Math.sin(a) * 100.5, 35, cz + Math.cos(a) * 100.5);
-      truss.setMatrixAt(i, m4);
+    const ringOf = (geo: BoxGeometry | CylinderGeometry, mat: MeshStandardMaterial, n: number, r: number, y: number, tilt = 0, a0 = 0, skip?: (a: number) => boolean) => {
+      const im = new InstancedMesh(geo, mat, n);
+      const t = new Matrix4().makeRotationX(tilt);
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i / n) * Math.PI * 2;
+        if (skip?.(a)) continue;
+        m4.makeRotationY(a).multiply(t);
+        m4.setPosition(Math.sin(a) * r, y, cz + Math.cos(a) * r);
+        im.setMatrixAt(k++, m4);
+      }
+      im.count = k;
+      g.add(im);
+      return im;
+    };
+    const TIERS: [number, number, number][] = [
+      [71, 85, 0.5],
+      [85, 96, 0.6],
+      [96, 109, 0.78],
+    ];
+    const tierY = (i: number, r: number) => standHeight(Math.min(r, TIERS[i][1] - 0.001));
+
+    // perimeter wall behind the boards
+    lathe([[67.9, 0], [69.5, 0], [69.5, 2.2], [71, 2.2]], dark);
+
+    // seating
+    const crowdTex = [crowdTexture(3), crowdTexture(17, 0.86), crowdTexture(41, 0.8)];
+    crowdTex[0].repeat.set(38, 1);
+    crowdTex[1].repeat.set(44, 0.8);
+    crowdTex[2].repeat.set(50, 1.05);
+    // the upper decks sit in the shade of the roof
+    const shadeOf = [0xffffff, 0xd2d2d2, 0xa9a9a9];
+    TIERS.forEach(([r0, r1], i) => {
+      lathe([[r0, tierY(i, r0)], [r1, tierY(i, r1)]], new MeshLambertMaterial({ map: crowdTex[i], color: shadeOf[i], side: DoubleSide }));
+    });
+
+    // hospitality level between the lower and middle tiers: floor slabs with glass between them
+    lathe([[85, 9.2], [84.4, 9.2], [84.4, 9.55], [85.7, 9.55]], concrete);
+    lathe([[85.7, 9.55], [85.7, 12.05]], glass);
+    lathe([[85.7, 12.05], [84.4, 12.05], [84.4, 12.4], [85, 12.4]], concrete);
+    ringOf(new BoxGeometry(0.14, 2.5, 0.22), steelDark, 144, 85.62, 10.8);
+    // shadow under the overhang
+    lathe([[84.4, 9.2], [85, 9.2]], concreteDark);
+
+    // fascia between the middle and upper tiers carries an LED ribbon
+    const ribbonTex = this.boardsTex.clone();
+    ribbonTex.needsUpdate = true;
+    ribbonTex.repeat.set(-4, 1);
+    this.ribbonTex = ribbonTex;
+    lathe([[96, 19], [95.5, 19], [95.5, 19.5]], concrete);
+    lathe([[95.5, 19.5], [95.5, 21.2]], new MeshStandardMaterial({ map: ribbonTex, emissiveMap: ribbonTex, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.6, side: DoubleSide }));
+    lathe([[95.5, 21.2], [95.5, 22], [96, 22]], concrete);
+
+    // aisles with steps and handrails, and an entrance tunnel half-way up each block
+    TIERS.forEach(([r0, r1, slope], i) => {
+      const len = Math.hypot(r1 - r0, (r1 - r0) * slope) - 0.6;
+      const mid = (r0 + r1) / 2;
+      const y = tierY(i, mid);
+      const tilt = -Math.atan(slope);
+      const n = 32 + i * 8;
+      ringOf(new BoxGeometry(1.15, 0.07, len), concrete, n, mid, y + 0.09, tilt, Math.PI / n);
+      ringOf(new BoxGeometry(0.05, 0.05, len), steel, n, mid, y + 1.0, tilt, Math.PI / n);
+      const post = new CylinderGeometry(0.025, 0.025, 0.95, 3);
+      for (let k = 0; k < 4; k++) {
+        const r = r0 + ((k + 0.5) / 4) * (r1 - r0);
+        ringOf(post, steel, n, r, tierY(i, r) + 0.55, 0, Math.PI / n);
+      }
+      // tunnel mouths: a dark opening with a concrete surround and a rail round the top
+      const nt = n / 2;
+      const rt = r0 + (r1 - r0) * 0.42;
+      const yt = tierY(i, rt);
+      ringOf(new BoxGeometry(4.2, 2.9, 3.4), concrete, nt, rt + 0.9, yt + 0.75, 0, 0);
+      ringOf(new BoxGeometry(3.2, 2.3, 0.3), dark, nt, rt - 0.86, yt + 0.55, 0, 0);
+      ringOf(new BoxGeometry(4.3, 0.06, 0.06), steel, nt, rt - 0.8, yt + 3.25, 0, 0);
+    });
+
+    // safety rails along the front of every tier
+    const railY = [3.3, 13.5, 23.1];
+    const railR = [71.05, 85.05, 96.05];
+    for (let i = 0; i < 3; i++) {
+      for (const dy of [0, -0.45]) {
+        const rail = new Mesh(new TorusGeometry(railR[i], 0.035, 3, 128), steel);
+        rail.rotation.x = Math.PI / 2;
+        rail.position.set(0, railY[i] + dy, cz);
+        g.add(rail);
+      }
+      ringOf(new CylinderGeometry(0.03, 0.03, 1.1, 3), steel, 120, railR[i], railY[i] - 0.55);
     }
-    g.add(truss);
+
+    // back wall, concourse openings and the outer face
+    lathe([[109, standHeight(108.9)], [109, 39.2]], concrete);
+    lathe([[109.6, 0], [109.6, 39.2]], concrete);
+    ringOf(new BoxGeometry(5.5, 2.6, 0.5), dark, 40, 108.85, 34.6);
+
+    // cantilever roof: white deck, shaded soffit, deep front edge
+    const roofTop = new MeshStandardMaterial({ color: 0xeef0f1, roughness: 0.55, metalness: 0.1, side: DoubleSide });
+    const soffit = new MeshStandardMaterial({ color: 0x7d838a, roughness: 0.9, side: DoubleSide });
+    lathe([[112, 41.2], [89, 36.6]], roofTop);
+    lathe([[112, 40.7], [89.1, 36.2]], soffit);
+    lathe([[89, 36.6], [88.8, 36.4], [89.1, 36.2]], steel);
+    lathe([[112, 41.2], [112, 40.7]], steel);
+    // steel: raking trusses under the roof, columns at the back, tie rods and a ring beam
+    const roofTilt = -Math.atan((41.2 - 36.6) / (112 - 89));
+    ringOf(new BoxGeometry(0.35, 0.9, 23), steelDark, 64, 100.5, 37.9, roofTilt);
+    ringOf(new BoxGeometry(0.16, 0.16, 12), steelDark, 64, 103.5, 36.2, roofTilt - 0.3);
+    ringOf(new BoxGeometry(0.7, 7.4, 0.7), steelDark, 64, 109.2, 37.0);
+    ringOf(new BoxGeometry(0.1, 0.1, 9.5), steel, 64, 105, 42.6, 0.42);
+    ringOf(new BoxGeometry(0.5, 4.4, 0.5), steelDark, 64, 109.2, 42.9);
+    for (const [r, y] of [[96, 37.2], [104, 38.8]] as const) {
+      const beam = new Mesh(new TorusGeometry(r, 0.14, 4, 96), steelDark);
+      beam.rotation.x = Math.PI / 2;
+      beam.position.set(0, y, cz);
+      g.add(beam);
+    }
+
+    // dark sheeting behind each sight screen so the ball is never lost in the crowd
+    for (const a of [0, Math.PI]) lathe([[71, 2.32], [85, 9.32]], new MeshStandardMaterial({ color: 0x14171c, roughness: 0.95, side: DoubleSide }), 12, a - 0.21, 0.42);
 
     // instanced front-row spectators
     if (opts.crowdInstances > 0) {
@@ -168,25 +271,6 @@ export class Stadium {
       g.add(frame);
     }
 
-    // ---- pavilion behind the bowler's arm ----
-    const pav = new Group();
-    const glassTex = windowsTexture(0.5, 4);
-    glassTex.repeat.set(7, 1.2);
-    const body = new Mesh(new BoxGeometry(46, 13, 16), new MeshStandardMaterial({ color: 0xf1ede2, roughness: 0.8 }));
-    body.position.y = 6.5;
-    const glass = new Mesh(new PlaneGeometry(42, 8), new MeshStandardMaterial({ map: glassTex, emissiveMap: glassTex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.2, metalness: 0.4 }));
-    glass.position.set(0, 7, 8.05);
-    const roofP = new Mesh(new CylinderGeometry(0.1, 13, 6, 4, 1), new MeshStandardMaterial({ color: 0x7a2f22, roughness: 0.8 }));
-    roofP.scale.set(2.6, 1, 1);
-    roofP.rotation.y = Math.PI / 4;
-    roofP.position.y = 16;
-    const clock = new Mesh(new CylinderGeometry(1.6, 1.6, 0.3, 24), new MeshStandardMaterial({ color: 0xfbfaf3, emissive: 0xfff2c4, emissiveIntensity: 0.4 }));
-    clock.rotation.x = Math.PI / 2;
-    clock.position.set(0, 14.6, 8.2);
-    pav.add(body, glass, roofP, clock);
-    pav.position.set(0, 12.5, cz - 97);
-    g.add(pav);
-
     // ---- floodlight towers ----
     const lampTex = lampTexture();
     const poleMat = new MeshStandardMaterial({ color: 0x4a5160, roughness: 0.5, metalness: 0.6 });
@@ -201,19 +285,50 @@ export class Stadium {
       x.fillRect(0, 0, 128, 128);
       return canvasTexture(c);
     })();
+    const legG = new CylinderGeometry(0.22, 0.34, 66, 6);
+    const braceG = new CylinderGeometry(0.07, 0.07, 5.2, 4);
     for (let i = 0; i < 4; i++) {
       const a = Math.PI / 4 + (i * Math.PI) / 2;
-      const x = Math.sin(a) * 116;
-      const z = cz + Math.cos(a) * 116;
-      const pole = new Mesh(new CylinderGeometry(0.7, 1.3, 58, 8), poleMat);
-      pole.position.set(x, 29, z);
-      const head = new Mesh(new BoxGeometry(17, 8.5, 1), lampMat);
-      head.position.set(x, 60, z);
+      const mast = new Group();
+      const steelParts: Mesh[] = [];
+      // four legs leaning in to a point, cross-braced all the way up
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const leg = new Mesh(legG, poleMat);
+        leg.position.set(sx * 1.4, 33, sz * 1.4);
+        leg.rotation.z = sx * 0.034;
+        leg.rotation.x = -sz * 0.034;
+        steelParts.push(leg);
+      }
+      for (let k = 0; k < 13; k++) {
+        const y = 3 + k * 4.8;
+        const w = 2.5 - (y / 66) * 2.1 + 0.25;
+        for (let f = 0; f < 4; f++) {
+          const br = new Mesh(braceG, poleMat);
+          br.scale.y = Math.hypot(w * 2, 4.8) / 5.2;
+          br.position.set(f < 2 ? (f ? w : -w) : 0, y + 2.4, f < 2 ? 0 : f === 2 ? w : -w);
+          if (f < 2) br.rotation.x = (k & 1 ? 1 : -1) * Math.atan2(w * 2, 4.8);
+          else br.rotation.z = (k & 1 ? 1 : -1) * Math.atan2(w * 2, 4.8);
+          steelParts.push(br);
+        }
+      }
+      // one draw call for the whole lattice
+      mast.add(new Mesh(mergeGeometries(steelParts.map((p) => { p.updateMatrix(); return p.geometry.clone().applyMatrix4(p.matrix); }))!, poleMat));
+      // lamp bank on a frame, tipped down towards the square
+      const head = new Group();
+      const frame = new Mesh(new BoxGeometry(15.5, 9.5, 0.5), poleMat);
+      const lamps = new Mesh(new PlaneGeometry(14.6, 8.6), lampMat);
+      lamps.position.z = 0.3;
+      head.add(frame, lamps);
+      head.position.y = 69;
+      mast.add(head);
+      mast.position.set(Math.sin(a) * 118, 0, cz + Math.cos(a) * 118);
+      g.add(mast);
+      mast.updateMatrixWorld(true);
       head.lookAt(0, 0, cz);
-      const glow = new Mesh(new PlaneGeometry(46, 46), new MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, fog: false }));
-      glow.position.copy(head.position).multiplyScalar(0.985);
+      const glow = new Mesh(new PlaneGeometry(40, 40), new MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, fog: false }));
+      glow.position.set(Math.sin(a) * 116.5, 69, cz + Math.cos(a) * 116.5);
       glow.lookAt(0, 20, cz);
-      g.add(pole, head, glow);
+      g.add(glow);
     }
 
     // ---- big screens ----
@@ -222,15 +337,16 @@ export class Stadium {
     const screenMat = new MeshBasicMaterial({ map: this.screenTex });
     for (const s of [-1, 1]) {
       const a = Math.PI + s * 0.62;
-      const x = Math.sin(a) * 104;
-      const z = cz + Math.cos(a) * 104;
-      const frame = new Mesh(new BoxGeometry(27, 14.5, 1.2), new MeshStandardMaterial({ color: 0x0c0f15, roughness: 0.6 }));
-      frame.position.set(x, 44.5, z);
-      frame.lookAt(0, 10, cz);
-      const scr = new Mesh(new PlaneGeometry(25.5, 12.75), screenMat);
-      scr.position.set(x, 44.5, z);
-      scr.lookAt(0, 10, cz);
-      scr.translateZ(0.7);
+      const x = Math.sin(a) * 103.5;
+      const z = cz + Math.cos(a) * 103.5;
+      // set into the back of the upper tier, under the roof
+      const frame = new Mesh(new BoxGeometry(21.5, 11, 1.6), new MeshStandardMaterial({ color: 0x0c0f15, roughness: 0.6 }));
+      frame.position.set(x, 29.6, z);
+      frame.lookAt(0, 14, cz);
+      const scr = new Mesh(new PlaneGeometry(20, 10), screenMat);
+      scr.position.set(x, 29.6, z);
+      scr.lookAt(0, 14, cz);
+      scr.translateZ(0.85);
       g.add(frame, scr);
     }
     this.setScreen('SWEET SPOT', 'MATCH DAY', '');
@@ -250,38 +366,17 @@ export class Stadium {
     const poleG = new CylinderGeometry(0.09, 0.09, 9, 6);
     for (let i = 0; i < 16; i++) {
       const a = ((i + 0.5) / 16) * Math.PI * 2;
-      const x = Math.sin(a) * 108.5;
-      const z = cz + Math.cos(a) * 108.5;
+      const x = Math.sin(a) * 111.5;
+      const z = cz + Math.cos(a) * 111.5;
       const pole = new Mesh(poleG, poleMat);
-      pole.position.set(x, 41.5, z);
+      pole.position.set(x, 45.5, z);
       const flag = new Mesh(new PlaneGeometry(4.4, 2.6, 10, 3), flagMat(flagColors[i % flagColors.length]));
-      flag.position.set(x, 44.4, z);
+      flag.position.set(x, 48.4, z);
       flag.rotation.y = 0.6;
       flag.translateX(2.25);
       this.flags.push(flag);
       g.add(pole, flag);
     }
-
-    // ---- hazy skyline ----
-    const rnd = prand(33);
-    const winA = windowsTexture(0.04, 1, '#c3cad3', '#93a0b2');
-    const skyline = new Group();
-    for (let i = 0; i < 46; i++) {
-      const a = rnd() * Math.PI * 2;
-      const rad = 170 + rnd() * 150;
-      const h = 45 + rnd() * 95;
-      const w = 14 + rnd() * 22;
-      const tex = winA.clone();
-      tex.needsUpdate = true;
-      tex.repeat.set(Math.round(w / 5), Math.round(h / 9));
-      // far enough away to sit in the haze: pale, low contrast
-      const col = new Color().setHSL(0.58, 0.12, 0.72 + rnd() * 0.12);
-      const b = new Mesh(new BoxGeometry(w, h, w * (0.6 + rnd() * 0.6)), new MeshLambertMaterial({ map: tex, color: col }));
-      b.position.set(Math.sin(a) * rad, h / 2, cz + Math.cos(a) * rad);
-      b.rotation.y = rnd() * Math.PI;
-      skyline.add(b);
-    }
-    g.add(skyline);
 
     g.traverse((o) => {
       o.matrixAutoUpdate = false;
@@ -323,5 +418,6 @@ export class Stadium {
     this.crowd?.setExcitement(this.excite, this.time);
     // LED boards scroll slowly
     this.boardsTex.offset.x = (this.time * 0.004) % 1;
+    this.ribbonTex.offset.x = (-this.time * 0.006) % 1;
   }
 }

@@ -54,7 +54,7 @@ export class CameraManager {
 
   /** base vertical fov, widened on narrow (portrait-ish) screens so the pitch still fits */
   private baseFov() {
-    return this.aspect < 1.3 ? CFG.camera.fov + (1.3 - this.aspect) * 34 : CFG.camera.fov;
+    return this.aspect < 1.3 ? CFG.camera.fov + (1.3 - this.aspect) * 16 : CFG.camera.fov;
   }
 
   set(mode: CameraMode, opts: { duration?: number; anchor?: Vector3; focus?: Vector3; followK?: number; ball?: Vector3 } = {}) {

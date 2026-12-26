@@ -1,4 +1,4 @@
-import { Bone, Color, Mesh, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three';
+import { Bone, CanvasTexture, Color, Mesh, MeshStandardMaterial, Object3D, Quaternion, SRGBColorSpace, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { CharacterRig, JointName, Kit } from './CharacterRig';
@@ -140,6 +140,80 @@ function material(color: number, roughness: number, metalness = 0): MeshStandard
   return m;
 }
 
+const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
+
+/**
+ * Printed shirt. The model maps the front of the jersey to the left half of the texture and
+ * the back to the right half (1 m across each half, 0.75 m tall, shoulders at the top).
+ */
+function jerseyMaterial(kit: Kit): MeshStandardMaterial {
+  const key = `jersey|${kit.jersey}|${kit.trim}|${kit.number}|${kit.name}|${kit.sponsor}|${kit.detail}`;
+  let m = matCache.get(key);
+  if (m) return m;
+  const hi = kit.detail === 'high';
+  const W = hi ? 1024 : 512;
+  const H = W / 2;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  const k = W / 1024;
+  g.scale(k, k);
+  const base = hex(kit.jersey);
+  const trim = hex(kit.trim);
+  g.fillStyle = base;
+  g.fillRect(0, 0, 1024, 512);
+  for (const cx of [256, 768]) {
+    // slim piping down each side seam
+    g.fillStyle = trim;
+    for (const s of [-1, 1]) g.fillRect(cx + s * 150 - 3, 150, 6, 362);
+  }
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  // front: sponsor across the chest, crest over the heart, small number
+  g.fillStyle = trim;
+  g.font = 'italic 900 40px system-ui, "Segoe UI", sans-serif';
+  g.fillText(kit.sponsor ?? 'VOLTA', 256, 206);
+  g.fillRect(256 - 58, 228, 116, 4);
+  g.beginPath();
+  g.moveTo(296, 132);
+  g.lineTo(326, 132);
+  g.lineTo(326, 152);
+  g.quadraticCurveTo(311, 172, 296, 152);
+  g.closePath();
+  g.fill();
+  g.fillStyle = base;
+  g.font = '900 16px system-ui, sans-serif';
+  g.fillText('SS', 311, 146);
+  g.fillStyle = trim;
+  g.font = '900 30px system-ui, sans-serif';
+  g.fillText(String(kit.number ?? 7), 212, 148);
+  // back: name over a large number
+  g.font = '800 30px system-ui, "Segoe UI", sans-serif';
+  g.fillText(kit.name ?? '', 768, 150);
+  g.font = '900 150px system-ui, "Segoe UI", sans-serif';
+  g.fillText(String(kit.number ?? 7), 768, 262);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * 1024;
+    const y = rnd() * 512;
+    const r = 14 + rnd() * 50;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, rnd() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const tex = new CanvasTexture(c);
+  tex.flipY = false;
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 4;
+  m = new MeshStandardMaterial({ map: tex, roughness: 0.85, vertexColors: true });
+  matCache.set(key, m);
+  return m;
+}
+
 const SKINS: PlayerSkin[] = [];
 /** call once per frame after all animation and before rendering */
 export function syncPlayerModels() {
@@ -183,6 +257,8 @@ export class PlayerSkin {
       }
     });
     this.rootBone = this.bones.Root;
+    // the base mesh has a long neck for someone in a helmet: seat the head a little lower
+    this.bones.head.position.multiplyScalar(0.7);
     for (const s of ['l', 'r'] as const) {
       const g = new Object3D();
       g.position.copy(t.grip[s]);
@@ -208,6 +284,9 @@ export class PlayerSkin {
       cap: head === 'cap' ? [kit.cap!, 0.9] : null,
       hat: head === 'hat' ? [0xf0ecdf, 0.9] : null,
       hair: [kit.hair ?? 0x17110d, 0.78],
+      vents: head === 'helmet' ? [0x08090b, 0.9] : null,
+      buckles: kit.pads ? [0xc9ccd2, 0.3, 1] : null,
+      soles: [0x15171b, 0.8],
     };
     const drop: Object3D[] = [];
     this.scene.traverse((o) => {
@@ -218,7 +297,7 @@ export class PlayerSkin {
         drop.push(o);
         return;
       }
-      m.material = material(l[0], l[1], l[2] ?? 0);
+      m.material = o.name === 'jersey' ? jerseyMaterial(kit) : material(l[0], l[1], l[2] ?? 0);
       m.castShadow = true;
       m.receiveShadow = false;
       m.frustumCulled = false; // bounds are for the bind pose, and the pose moves a long way
