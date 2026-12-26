@@ -193,7 +193,8 @@ export function createCrowdLayer(count: number): CrowdLayer {
   const cz = CFG.world.fieldCenterZ;
   for (let i = 0; i < count; i++) {
     const a = rnd() * Math.PI * 2;
-    const rad = 71.6 + Math.floor(rnd() * 14) * 1.25;
+    // fill the rows nearest the rope properly rather than dotting people over the whole tier
+    const rad = 71.5 + Math.floor(rnd() * rnd() * 7) * 1.0;
     const y = standHeight(rad) + 0.5;
     const h = 0.9 + rnd() * 0.22;
     m.makeRotationY(a + Math.PI + (rnd() - 0.5) * 0.5);

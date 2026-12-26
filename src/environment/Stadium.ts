@@ -110,9 +110,22 @@ export class Stadium {
     g.add(createGrass(), createPitch());
 
     // boundary rope
-    const rope = new Mesh(new TorusGeometry(R, 0.11, 6, 180), new MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.7 }));
-    rope.rotation.x = Math.PI / 2;
-    rope.position.set(0, 0.09, cz);
+    // boundary: triangular foam cushions in alternating sponsor colours, as at a real ground
+    const [rc, rg] = makeCanvas(256, 8);
+    ['#f4f4f0', '#15335f', '#f4f4f0', '#c8f31d'].forEach((c, i) => {
+      rg.fillStyle = c;
+      rg.fillRect(i * 64, 0, 62, 8);
+      rg.fillStyle = '#20242b';
+      rg.fillRect(i * 64 + 62, 0, 2, 8);
+    });
+    const ropeTex = canvasTexture(rc, true, 4);
+    ropeTex.repeat.set(40, 1);
+    const rope = new Mesh(
+      new LatheGeometry([new Vector2(R - 0.17, 0), new Vector2(R, 0.24), new Vector2(R + 0.17, 0)], 200),
+      new MeshStandardMaterial({ map: ropeTex, roughness: 0.75, side: DoubleSide }),
+    );
+    rope.position.set(0, 0.005, cz);
+    rope.castShadow = false;
     g.add(rope);
 
     // LED advertising boards

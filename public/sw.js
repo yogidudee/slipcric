@@ -1,5 +1,5 @@
 // Minimal offline cache: network first for the page, cache first for hashed assets.
-const CACHE = 'sweet-spot-v4';
+const CACHE = 'sweet-spot-v5';
 self.addEventListener('install', (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icon.svg'])));

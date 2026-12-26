@@ -1,4 +1,4 @@
-import { RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
+import { DoubleSide, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { CFG } from '../core/Config';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
 
@@ -109,6 +109,43 @@ export function createGrass(): Group {
   const mesh = new Mesh(g, mat);
   mesh.receiveShadow = true;
   grp.add(mesh);
+
+  // individual blades on the square's surrounds, where the play camera sits
+  const blade = new BufferGeometry();
+  blade.setAttribute('position', new BufferAttribute(new Float32Array([-0.004, 0, 0, 0.004, 0, 0, 0.0025, 0.022, 0, -0.004, 0, 0, 0.0025, 0.022, 0, -0.0025, 0.022, 0, -0.0025, 0.022, 0, 0.0025, 0.022, 0, 0, 0.042, 0]), 3));
+  blade.setAttribute('normal', new BufferAttribute(new Float32Array(27).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  const NB = 9000;
+  // unlit and close to the turf colour: the blades break up the ground's flat silhouette, nothing more
+  const bladeMat = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
+  const uT = { value: 0 };
+  bladeMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uT;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n float h = position.y / 0.042;\n vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);\n transformed.x += sin(uTime * 1.7 + wp.x * 1.3 + wp.z * 0.7) * 0.006 * h * h;');
+  };
+  const blades = new InstancedMesh(blade, bladeMat, NB);
+  blades.onBeforeRender = () => { uT.value = performance.now() / 1000; };
+  const br = prand(77);
+  const bm = new Matrix4();
+  const bs = new Matrix4();
+  const bc = new Color();
+  for (let i = 0; i < NB; i++) {
+    // either side of the batting end, thinning out with distance
+    const side = br() < 0.5 ? -1 : 1;
+    const x = side * (1.62 + br() * br() * 3.2);
+    const z = 3.6 - br() * 8;
+    bm.makeRotationY(br() * Math.PI);
+    bm.multiply(bs.makeRotationX((br() - 0.5) * 0.5));
+    bm.multiply(bs.makeScale(1, 0.6 + br() * 0.7, 1));
+    bm.setPosition(x, 0.004, z);
+    blades.setMatrixAt(i, bm);
+    const l = 0.75 + br() * 0.4;
+    blades.setColorAt(i, bc.setRGB(0.2 * l, 0.36 * l, 0.1 * l));
+  }
+  blades.frustumCulled = false;
+  blades.receiveShadow = true;
+  grp.add(blades);
 
   // 30-yard circle markers
   const dots = new InstancedMesh(new CircleGeometry(0.11, 10), new MeshBasicMaterial({ color: 0xf4f4f0 }), 72);

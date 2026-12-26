@@ -1,5 +1,6 @@
 import { Bone, CanvasTexture, Color, Mesh, MeshStandardMaterial, Object3D, Quaternion, SRGBColorSpace, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { CharacterRig, JointName, Kit } from './CharacterRig';
 
@@ -83,7 +84,7 @@ export async function loadPlayerModel(url: string): Promise<boolean> {
 
 async function loadOne(url: string): Promise<Template | null> {
   try {
-    const gltf = await new GLTFLoader().loadAsync(url);
+    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
     const bindQ: Record<string, Quaternion> = {};

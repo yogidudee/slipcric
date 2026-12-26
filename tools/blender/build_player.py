@@ -109,8 +109,8 @@ def d_jersey(i, co):
         up = 'upperarm_' + side_of(d)
         return (0.6 - bone_t(up, co)) * bone_len(up), -bone_axis(up)
     if d.startswith(LEG):
-        return co.z - 0.9, UP
-    hem = co.z - 0.9
+        return co.z - 0.87, UP
+    hem = co.z - 0.87
     col = -(co - COLLAR_P).dot(COLLAR_N)
     return (hem, UP) if hem < col else (col, -COLLAR_N)
 
@@ -170,7 +170,7 @@ def split(name, dist):
     bm.free()
     return o
 
-def shell(o, inflate, smooth_iters, smooth_fac=0.5, wrinkle=0.0, scale=lambda co: 1.0):
+def shell(o, inflate, smooth_iters, smooth_fac=0.5, wrinkle=0.0, scale=lambda co: 1.0, iron=None):
     """Turn a copy of the skin into clothing: push it off the body, iron out the anatomy."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
@@ -183,6 +183,14 @@ def shell(o, inflate, smooth_iters, smooth_fac=0.5, wrinkle=0.0, scale=lambda co
         bm.normal_update()
         for v in inner:
             v.co += v.normal * (inflate * 0.16 * scale(v.co))  # smoothing shrinks; give the volume back
+    if iron:
+        # cloth hangs straight across hollows: iron out what is left of the body underneath
+        sub = [v for v in inner if iron(v.co)]
+        for _ in range(16):
+            bmesh.ops.smooth_vert(bm, verts=sub, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+            bm.normal_update()
+            for v in sub:
+                v.co += v.normal * 0.0003
     if wrinkle:
         # soft drape folds: low-frequency ripples that follow the cloth, not the muscles
         for v in inner:
@@ -199,9 +207,9 @@ hands = split('hands', d_hands)
 eyes = split('eyes', d_eyes)
 feet = split('feet_src', d_feet)
 skin_new = split('skin_new', d_skin)
-shell(jersey, 0.017, 10, 0.5, wrinkle=0.0045)
+shell(jersey, 0.017, 10, 0.5, wrinkle=0.0045, iron=lambda co: co.z < 1.2 and abs(co.x) < 0.25)
 # loose over the seat and thigh, closer below the knee where the pads strap on
-shell(trousers, 0.02, 12, 0.5, wrinkle=0.004, scale=lambda co: min(1.0, 0.45 + max(0.0, co.z - 0.48) / 0.14 * 0.55))
+shell(trousers, 0.02, 12, 0.5, wrinkle=0.004, scale=lambda co: min(1.0, 0.45 + max(0.0, co.z - 0.48) / 0.14 * 0.55), iron=lambda co: co.z > 0.72)
 
 # an untucked shirt hangs clear of the hips instead of clinging to them
 bmj = bmesh.new()
@@ -262,7 +270,7 @@ for k in range(N):
     pts.append(Vector((cen.x + math.cos(a) * r, cen.y + math.sin(a) * r, z)))
 pts = [(pts[k - 1] + pts[k] * 2 + pts[(k + 1) % N]) / 4 for k in range(N)]
 pts.append(pts[0]); pts.append(pts[1])
-tube(bmj, pts, 0.011, 7)
+tube(bmj, pts, 0.016, 8)
 bmesh.ops.recalc_face_normals(bmj, faces=bmj.faces)
 nb = len(jersey.data.vertices)
 bmj.to_mesh(jersey.data)
@@ -277,15 +285,15 @@ def strip_weights(o, prefixes, fallback):
     bad = [g for g in o.vertex_groups if g.name.startswith(prefixes)]
     bones = {g.index for g in o.vertex_groups if g.name in BONES}
     badi = {g.index for g in bad}
-    fb = o.vertex_groups[fallback]
     for v in o.data.vertices:
         left = sum(g.weight for g in v.groups if g.group in bones and g.group not in badi)
         for g in bad:
             g.remove([v.index])
-        if left < 0.05:
-            fb.add([v.index], 1.0, 'REPLACE')
+        if left < 0.6:
+            # top the vertex up with a sensible owner, or a stray 5% weight would own it outright
+            o.vertex_groups[fallback(v.co) if callable(fallback) else fallback].add([v.index], 1.0 - left, 'ADD')
 
-strip_weights(jersey, ('neck', 'head', 'lowerarm', 'hand', 'thigh', 'calf'), 'spine_03')
+strip_weights(jersey, ('neck', 'head', 'lowerarm', 'hand', 'thigh', 'calf') + FINGER, lambda co: 'pelvis' if co.z < 1.05 else ('spine_01' if co.z < 1.2 else 'spine_03'))
 strip_weights(trousers, ('foot', 'ball', 'spine_02', 'spine_03'), 'pelvis')
 
 bpy.data.objects.remove(body)
@@ -733,10 +741,15 @@ for name, (o, m) in PARTS.items():
     smooth_shade(o)
     # drop every non-bone vertex group so the export carries skin weights only
     for g in list(o.vertex_groups):
-        if g.name not in BONES:
+        if g.name not in BONES and g.name != 'lips':
             o.vertex_groups.remove(g)
 
 # ----------------------------------------------------------------------------- ambient occlusion -> vertex colours
+LIPS_NEW = {v.index for v in body.data.vertices if any(body.vertex_groups[g.group].name == 'lips' and g.weight > 0.5 for g in v.groups)} if 'lips' in body.vertex_groups else set()
+_el = [v.co for v in eyes.data.vertices if v.co.x > 0]
+_er = [v.co for v in eyes.data.vertices if v.co.x <= 0]
+EYE_C = (sum(_el, Vector()) / len(_el), sum(_er, Vector()) / len(_er))
+
 def bake_ao():
     """Per-vertex ambient occlusion from the assembled figure (armpits, under the chin, inside the helmet...)."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -775,7 +788,18 @@ def bake_ao():
                     hit += 1 - h[3] / 0.22
             ao = 1 - 0.9 * hit / n
             ao = 0.28 + 0.72 * max(0.0, min(1.0, ao)) ** 1.25
-            col.data[v.index].color = (ao, ao, ao, 1)
+            tint = (1.0, 1.0, 1.0)
+            if name == 'jersey' and v.co.z > 1.44 and abs(v.co.x) < 0.16:
+                ao = max(ao, 0.85)  # no dark sliver where the cloth meets the collar rib
+            if name == 'skin' and v.index in LIPS_NEW:
+                tint = (0.78, 0.52, 0.5)
+            if name == 'eyes':
+                # white of the eye with a dark iris facing forwards
+                c = EYE_C[0] if v.co.x > 0 else EYE_C[1]
+                d = (v.co - c)
+                front = -d.y / max(1e-6, d.length)
+                tint = (0.06, 0.04, 0.03) if front > 0.86 else ((0.35, 0.22, 0.12) if front > 0.72 else (9.0, 9.0, 9.0))
+            col.data[v.index].color = (min(1.0, ao * tint[0]), min(1.0, ao * tint[1]), min(1.0, ao * tint[2]), 1)
         o.data.color_attributes.active_color = col
         o.data.color_attributes.render_color_index = 0
 
@@ -830,7 +854,7 @@ bpy.ops.export_scene.gltf(
 )
 print('FULL vertices', sum(len(o.data.vertices) for o, _ in PARTS.values()))
 # second, lighter copy for characters that are never seen close up
-RATIO = {'vents': 1.0, 'buckles': 1.0, 'soles': 1.0, 'skin': 0.2, 'hands': 0.1, 'shoes': 0.08, 'gloves': 0.12, 'jersey': 0.35, 'trousers': 0.35, 'pads': 0.2, 'grille': 0.5, 'helmet': 0.35, 'cap': 0.35, 'hat': 0.35, 'hair': 0.35, 'straps': 1.0, 'eyes': 0.4}
+RATIO = {'vents': 1.0, 'buckles': 1.0, 'soles': 1.0, 'skin': 0.2, 'hands': 0.1, 'shoes': 0.08, 'gloves': 0.12, 'jersey': 0.85, 'trousers': 0.35, 'pads': 0.2, 'grille': 0.5, 'helmet': 0.35, 'cap': 0.35, 'hat': 0.35, 'hair': 0.35, 'straps': 1.0, 'eyes': 0.4}
 for name, (o, _) in PARTS.items():
     r = RATIO.get(name, 0.5)
     if r >= 1:

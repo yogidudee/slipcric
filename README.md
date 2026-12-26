@@ -151,3 +151,9 @@ Add `--preview=<dir>` to also render reference stills with Cycles. At run time
 `src/animation/PlayerModel.ts` drives the model's bones from the game's logical skeleton and
 solves both arms so each glove stays on the bat handle. If the model fails to load the game
 falls back to the old simple figure.
+
+After building, the models are compressed with meshopt (the game loads them with `MeshoptDecoder`):
+
+```bash
+npx @gltf-transform/cli meshopt player.glb public/models/player.glb --level medium
+```
