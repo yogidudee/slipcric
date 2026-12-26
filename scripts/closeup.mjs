@@ -9,7 +9,7 @@ const page = await browser.newPage({ viewport: { width: 900, height: 700 }, devi
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message));
-await page.goto(url + '?quality=' + (process.env.Q || 'high'));
+await page.goto(url + (url.includes('?') ? '&' : '?') + 'quality=' + (process.env.Q || 'high'));
 await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
 await page.evaluate(() => window.__game.startMode('practice'));
 await page.waitForTimeout(1500);

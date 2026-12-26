@@ -1,6 +1,7 @@
+import { TURF, TurfArena, createTurfLighting } from '../environment/TurfArena';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { syncPlayerModels } from '../animation/PlayerModel';
-import { ACESFilmicToneMapping, EquirectangularReflectionMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh } from 'three';
+import { ACESFilmicToneMapping, Color, EquirectangularReflectionMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh } from 'three';
 import { CFG, Hand } from './Config';
 import { DeliverySim, Outcome, SimEvent } from './DeliverySim';
 import { AppState, DeliveryState } from './GameState';
@@ -51,7 +52,8 @@ export class Game {
   audio = new AudioManager();
   haptics = new HapticsManager();
   perf: PerformanceManager;
-  stadium: Stadium;
+  stadium: Stadium | TurfArena;
+  turf = false;
   lights: LightRig;
   bat = new CricketBat();
   ball = new CricketBall();
@@ -116,6 +118,7 @@ export class Game {
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.perf = new PerformanceManager(this.renderer, quality);
 
+    this.turf = params.get('venue') === 'turf';
     // sky doubles as background and image-based lighting
     const sky = createSkyTexture();
     this.scene.background = sky;
@@ -123,7 +126,7 @@ export class Game {
     this.scene.environment = pmrem.fromEquirectangular(sky).texture;
     (this.scene as any).environmentIntensity = 0.8;
     // photographed sky (Poly Haven, CC0) replaces the painted one as soon as it has loaded
-    new RGBELoader().load('./textures/sky_1k.hdr', (hdr) => {
+    new RGBELoader().load(this.turf ? './textures/night_1k.hdr' : './textures/sky_1k.hdr', (hdr) => {
       hdr.mapping = EquirectangularReflectionMapping;
       this.scene.background = hdr;
       const old = this.scene.environment;
@@ -132,9 +135,20 @@ export class Game {
       pmrem.dispose();
     });
 
-    this.lights = createLighting(this.scene);
+    if (this.turf) {
+      // night under LED floodlights: the photographed surroundings are only a dim backdrop beyond the nets
+      this.scene.background = new Color(0x05070a);
+      (this.scene as any).environmentIntensity = 0.5;
+      (this.scene as any).backgroundIntensity = 0.3;
+      (this.scene as any).backgroundBlurriness = 0.04;
+      this.renderer.toneMappingExposure = 1.0;
+      this.lights = createTurfLighting(this.scene);
+      this.stadium = new TurfArena(this.scene);
+    } else {
+      this.lights = createLighting(this.scene);
+      this.stadium = new Stadium(this.scene, { crowdInstances: QUALITY[quality].crowd });
+    }
     this.lights.setShadows(QUALITY[quality].shadow);
-    this.stadium = new Stadium(this.scene, { crowdInstances: QUALITY[quality].crowd });
 
     const seed = Number(params.get('seed') ?? NaN);
     this.sim = new DeliverySim(Number.isFinite(seed) ? seed : (Date.now() ^ (Math.random() * 1e9)) >>> 0);
@@ -1036,6 +1050,13 @@ export class Game {
     this.cams.update(dt, this.ball.mesh.position);
     dev.update(dt);
     syncPlayerModels();
+    if (this.turf) {
+      // preview venue: fielders standing beyond the nets are not drawn
+      for (const f of this.fielders) {
+        const p = f.rig.root.position;
+        f.rig.root.visible = f.shadow.visible = Math.abs(p.x) < TURF.HW - 0.6 && p.z < TURF.Z0 - 0.6 && p.z > TURF.Z1 + 0.6;
+      }
+    }
     this.renderer.render(this.scene, this.cams.camera);
   }
 

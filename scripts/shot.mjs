@@ -8,7 +8,7 @@ const page = await browser.newPage({ viewport: process.env.VP ? { width: +proces
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message));
-await page.goto(url + '?quality=medium');
+await page.goto(url + (url.includes('?') ? '&' : '?') + 'quality=medium');
 await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
 await page.waitForTimeout(1500);
 for (const s of steps) {

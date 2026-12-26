@@ -118,7 +118,7 @@ def d_trousers(i, co):
     d = DOM[i]
     if d.startswith(ARM):
         return -1.0, UP
-    top = 1.0 - co.z
+    top = 0.94 - co.z  # ends just under the shirt hem (0.87), so the two shells never fight
     bot = co.z - 0.085
     return (top, -UP) if top < bot else (bot, UP)
 
@@ -209,7 +209,7 @@ feet = split('feet_src', d_feet)
 skin_new = split('skin_new', d_skin)
 shell(jersey, 0.017, 10, 0.5, wrinkle=0.0045, iron=lambda co: co.z < 1.2 and abs(co.x) < 0.25)
 # loose over the seat and thigh, closer below the knee where the pads strap on
-shell(trousers, 0.02, 12, 0.5, wrinkle=0.004, scale=lambda co: min(1.0, 0.45 + max(0.0, co.z - 0.48) / 0.14 * 0.55), iron=lambda co: co.z > 0.72)
+shell(trousers, 0.02, 12, 0.5, wrinkle=0.004, scale=lambda co: min(1.0, 0.45 + max(0.0, co.z - 0.48) / 0.14 * 0.55) * (0.35 if co.z > 0.84 else 1.0), iron=lambda co: 0.72 < co.z < 0.84)
 
 # an untucked shirt hangs clear of the hips instead of clinging to them
 bmj = bmesh.new()
@@ -789,7 +789,7 @@ def bake_ao():
             ao = 1 - 0.9 * hit / n
             ao = 0.28 + 0.72 * max(0.0, min(1.0, ao)) ** 1.25
             tint = (1.0, 1.0, 1.0)
-            if name == 'jersey' and v.co.z > 1.44 and abs(v.co.x) < 0.16:
+            if name == 'jersey' and v.co.z > 1.38 and abs(v.co.x) < 0.24:
                 ao = max(ao, 0.85)  # no dark sliver where the cloth meets the collar rib
             if name == 'skin' and v.index in LIPS_NEW:
                 tint = (0.78, 0.52, 0.5)
