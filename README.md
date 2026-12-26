@@ -132,3 +132,22 @@ settings, synthesised audio, haptics calls, PWA shell, developer panel, seeded d
 - Recorded audio and motion-captured animation; everything is procedural.
 
 Asset and licence information: [ASSETS_LICENSE.md](ASSETS_LICENSE.md).
+
+## Player model pipeline
+
+Every character (batsman, bowler, keeper, fielders, umpires) is one skinned model,
+`public/models/player.glb`, plus a lighter `player_lod.glb` for distant figures. Both are
+generated, not hand-edited:
+
+```bash
+pip install bpy            # Blender as a Python module (Python 3.13)
+git clone https://github.com/makehumancommunity/mpfb2
+mkdir -p ~/.config/blender/5.3/extensions/user_default
+ln -s "$PWD/mpfb2/src/mpfb" ~/.config/blender/5.3/extensions/user_default/mpfb
+python tools/blender/build_player.py public/models/player.glb
+```
+
+Add `--preview=<dir>` to also render reference stills with Cycles. At run time
+`src/animation/PlayerModel.ts` drives the model's bones from the game's logical skeleton and
+solves both arms so each glove stays on the bat handle. If the model fails to load the game
+falls back to the old simple figure.

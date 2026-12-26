@@ -20,6 +20,10 @@ const views = {
   bat_back: [[0.5, 1.85, 2.6], [0.3, 0.9, -6]],
   keeper: [[1.5, 1.2, 4.5], [0, 0.8, 7.5]],
   bowler: [[1.8, 1.5, -16.5], [0, 1.1, -20]],
+  wide: [[30, 22, 55], [0, 6, -30]],
+  crowd: [[20, 3, -40], [60, 9, -75]],
+  stands: [[0, 1.8, 30], [0, 14, -90]],
+  grass: [[6, 0.5, 6], [0, 0.3, -6]],
 };
 const only = process.env.VIEWS ? process.env.VIEWS.split(',') : Object.keys(views);
 for (const name of only) {

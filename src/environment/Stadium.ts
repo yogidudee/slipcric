@@ -49,13 +49,13 @@ function boardsTexture() {
   return canvasTexture(c, true, 8);
 }
 
-function windowsTexture(lit: number, seed: number) {
+function windowsTexture(lit: number, seed: number, wall = '#5d6a7c', pane = '#3c4758') {
   const [c, g] = makeCanvas(64, 128);
   const rnd = prand(seed);
-  g.fillStyle = '#5d6a7c';
+  g.fillStyle = wall;
   g.fillRect(0, 0, 64, 128);
   for (let y = 4; y < 128; y += 8) for (let x = 4; x < 64; x += 8) {
-    g.fillStyle = rnd() < lit ? '#ffe2a6' : '#3c4758';
+    g.fillStyle = rnd() < lit ? '#ffe2a6' : pane;
     g.fillRect(x, y, 5, 5);
   }
   return canvasTexture(c, true, 2);
@@ -264,7 +264,7 @@ export class Stadium {
 
     // ---- hazy skyline ----
     const rnd = prand(33);
-    const winA = windowsTexture(0.25, 1);
+    const winA = windowsTexture(0.04, 1, '#c3cad3', '#93a0b2');
     const skyline = new Group();
     for (let i = 0; i < 46; i++) {
       const a = rnd() * Math.PI * 2;
@@ -274,7 +274,8 @@ export class Stadium {
       const tex = winA.clone();
       tex.needsUpdate = true;
       tex.repeat.set(Math.round(w / 5), Math.round(h / 9));
-      const col = new Color().setHSL(0.6, 0.1, 0.5 + rnd() * 0.18);
+      // far enough away to sit in the haze: pale, low contrast
+      const col = new Color().setHSL(0.58, 0.12, 0.72 + rnd() * 0.12);
       const b = new Mesh(new BoxGeometry(w, h, w * (0.6 + rnd() * 0.6)), new MeshLambertMaterial({ map: tex, color: col }));
       b.position.set(Math.sin(a) * rad, h / 2, cz + Math.cos(a) * rad);
       b.rotation.y = rnd() * Math.PI;
