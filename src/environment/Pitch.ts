@@ -1,4 +1,4 @@
-import { Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
+import { Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, TextureLoader, Vector2 } from 'three';
 import { CFG } from '../core/Config';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
 
@@ -107,7 +107,24 @@ export function createPitch(): Mesh {
   }
 
   const tex = canvasTexture(c, false, 16);
-  const mesh = new Mesh(new PlaneGeometry(halfW * 2, LEN), new MeshStandardMaterial({ map: tex, roughness: 0.92 }));
+  // scanned dry ground (Poly Haven "dry_ground_01", CC0): fine cracks as relief and as grain
+  const loader = new TextureLoader();
+  const nor = loader.load('./textures/pitch_normal.jpg');
+  nor.wrapS = nor.wrapT = RepeatWrapping;
+  nor.repeat.set(2.5, 20);
+  nor.anisotropy = 8;
+  const det = loader.load('./textures/pitch_detail.jpg');
+  det.wrapS = det.wrapT = RepeatWrapping;
+  det.anisotropy = 8;
+  const mat = new MeshStandardMaterial({ map: tex, normalMap: nor, normalScale: new Vector2(0.7, 0.7), roughness: 0.95, color: 0xd6c9b4 });
+  const uDet = { value: det };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDet = uDet;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uDet;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), texture2D(uDet, vMapUv * vec2(2.5, 20.0)).rgb * 2.0, 0.75);');
+  };
+  const mesh = new Mesh(new PlaneGeometry(halfW * 2, LEN), mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(0, 0.006, w.fieldCenterZ);
   mesh.receiveShadow = true;

@@ -2,7 +2,8 @@ import { EquirectangularReflectionMapping, Texture, Vector3 } from 'three';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
 
 /** late-afternoon sun: low, warm, behind the batsman's right shoulder so the bowler is front-lit */
-export const SUN_DIR = new Vector3(0.62, 0.42, 0.66).normalize();
+// matches the sun in public/textures/sky_1k.hdr (48 degrees up)
+export const SUN_DIR = new Vector3(0.553, 0.743, 0.376).normalize();
 
 /** Painted equirectangular sky: blue zenith, warm horizon, sun glow and soft evening cloud. */
 export function createSkyTexture(): Texture {

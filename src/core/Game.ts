@@ -1,5 +1,6 @@
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { syncPlayerModels } from '../animation/PlayerModel';
-import { ACESFilmicToneMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh } from 'three';
+import { ACESFilmicToneMapping, EquirectangularReflectionMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh } from 'three';
 import { CFG, Hand } from './Config';
 import { DeliverySim, Outcome, SimEvent } from './DeliverySim';
 import { AppState, DeliveryState } from './GameState';
@@ -121,7 +122,15 @@ export class Game {
     const pmrem = new PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromEquirectangular(sky).texture;
     (this.scene as any).environmentIntensity = 0.8;
-    pmrem.dispose();
+    // photographed sky (Poly Haven, CC0) replaces the painted one as soon as it has loaded
+    new RGBELoader().load('./textures/sky_1k.hdr', (hdr) => {
+      hdr.mapping = EquirectangularReflectionMapping;
+      this.scene.background = hdr;
+      const old = this.scene.environment;
+      this.scene.environment = pmrem.fromEquirectangular(hdr).texture;
+      old?.dispose();
+      pmrem.dispose();
+    });
 
     this.lights = createLighting(this.scene);
     this.lights.setShadows(QUALITY[quality].shadow);

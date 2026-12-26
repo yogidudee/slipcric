@@ -1,5 +1,7 @@
 import {
   BackSide,
+  RepeatWrapping,
+  TextureLoader,
   BoxGeometry,
   CanvasTexture,
   Color,
@@ -123,7 +125,10 @@ export class Stadium {
     g.add(boards);
 
     // ---- the bowl: three seating tiers, a glazed hospitality level, cantilever roof ----
-    const concrete = new MeshStandardMaterial({ color: 0xa3a6a8, roughness: 0.92, side: DoubleSide });
+    const cn = new TextureLoader().load('./textures/concrete_normal.jpg');
+    cn.wrapS = cn.wrapT = RepeatWrapping;
+    cn.repeat.set(90, 2);
+    const concrete = new MeshStandardMaterial({ color: 0xa3a6a8, roughness: 0.92, side: DoubleSide, normalMap: cn });
     const concreteDark = new MeshStandardMaterial({ color: 0x6d7175, roughness: 0.95, side: DoubleSide });
     const dark = new MeshStandardMaterial({ color: 0x1b2333, roughness: 0.85, side: DoubleSide });
     const steel = new MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.45, metalness: 0.7 });

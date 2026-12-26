@@ -1,30 +1,6 @@
-import { BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
+import { RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { CFG } from '../core/Config';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
-
-function grassDetail() {
-  const S = 256;
-  const [c, g] = makeCanvas(S, S);
-  const rnd = prand(11);
-  g.fillStyle = '#e4ebe0';
-  g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 9000; i++) {
-    const l = 190 + rnd() * 65;
-    g.fillStyle = `rgba(${l * 0.86},${l},${l * 0.78},${0.25 + rnd() * 0.4})`;
-    g.fillRect(rnd() * S, rnd() * S, 1, 1 + rnd() * 3);
-  }
-  for (let i = 0; i < 60; i++) {
-    const x = rnd() * S;
-    const y = rnd() * S;
-    const r = 6 + rnd() * 18;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, `rgba(${rnd() < 0.5 ? '120,140,90' : '255,255,235'},0.12)`);
-    gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr;
-    g.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  return canvasTexture(c, true, 8);
-}
 
 /**
  * Mowing pattern for the whole outfield as a brightness map: broad straight stripes one way,
@@ -78,9 +54,9 @@ export function createGrass(): Group {
   const pos: number[] = [];
   const col: number[] = [];
   const uv: number[] = [];
-  const cA = new Color(0x62b048);
+  const cA = new Color(0xffffff);
   const cB = new Color(0x448a33);
-  const cOut = new Color(0x4f9438);
+  const cOut = new Color(0xcfd6cc);
   const tmp = new Color();
   for (let i = -N; i < N; i++) {
     for (let j = -N; j < N; j++) {
@@ -105,7 +81,16 @@ export function createGrass(): Group {
   g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   g.computeVertexNormals();
-  const mat = new MeshStandardMaterial({ map: grassDetail(), vertexColors: true, roughness: 0.95, metalness: 0 });
+  // scanned turf (Poly Haven "leafy_grass", CC0, recoloured) with its normal map
+  const loader = new TextureLoader();
+  const tile = (url: string, srgb: boolean) => {
+    const t = loader.load(url);
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = SRGBColorSpace;
+    return t;
+  };
+  const mat = new MeshStandardMaterial({ map: tile('./textures/grass_color.jpg', true), normalMap: tile('./textures/grass_normal.jpg', false), normalScale: new Vector2(0.9, 0.9), vertexColors: true, roughness: 0.92, metalness: 0 });
   const extent = N * CELL * 2;
   const mow = { value: mowTexture(extent) };
   const mowXf = { value: [3.2 / extent, -cz / extent + 0.5] };
