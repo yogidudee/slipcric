@@ -44,7 +44,7 @@ export class Umpire {
 
 /** Non-striker backing up at the bowler's end, bat in hand. */
 export class NonStriker {
-  rig = new CharacterRig(batsmanKit({ skin: 0x8d5524 }));
+  rig = new CharacterRig(batsmanKit({ skin: 0x8d5524, detail: 'low' }));
   shadow = blobShadow();
   private t = 0;
 
@@ -121,7 +121,7 @@ export class Striker {
    * @param grip  world position of the hands on the bat handle
    * @param swing bat rotation about the hands (+ backlift, - follow-through)
    */
-  update(dt: number, grip: Vector3, swing = 0) {
+  update(dt: number, grip: Vector3, swing = 0, gripTop?: Vector3, axis?: Vector3) {
     this.t += dt;
     const h = this.hand;
     const k = Math.min(1, dt * 14);
@@ -179,6 +179,7 @@ export class Striker {
     // head stays on the bowler whatever the body does
     this.rig.add('neck', -this.crouch * 0.5, (1.15 - open * 0.95) * h, 0);
     this.rig.apply();
-    this.rig.reachHands(grip, 1, 0.05);
+    if (gripTop && axis) this.rig.holdBat(gripTop, grip, axis, this.hand > 0);
+    else this.rig.reachHands(grip, 1, 0.05);
   }
 }

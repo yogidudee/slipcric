@@ -1,3 +1,4 @@
+import { syncPlayerModels } from '../animation/PlayerModel';
 import { ACESFilmicToneMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh } from 'three';
 import { CFG, Hand } from './Config';
 import { DeliverySim, Outcome, SimEvent } from './DeliverySim';
@@ -63,6 +64,8 @@ export class Game {
   nonStriker: NonStriker;
   striker: Striker;
   private grip = new Vector3();
+  private gripTop = new Vector3();
+  private gripAxis = new Vector3();
   private liftVis = 0;
   private rollVis = 0;
   replay = new ReplaySystem();
@@ -117,7 +120,7 @@ export class Game {
     this.scene.background = sky;
     const pmrem = new PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromEquirectangular(sky).texture;
-    (this.scene as any).environmentIntensity = 0.55;
+    (this.scene as any).environmentIntensity = 0.8;
     pmrem.dispose();
 
     this.lights = createLighting(this.scene);
@@ -1000,7 +1003,7 @@ export class Game {
     this.liftVis = damp(this.liftVis, lift, 18, dt);
     this.rollVis = damp(this.rollVis, roll, 18, dt);
     this.bat.update(sim.pose, Math.max(this.swing, this.liftVis) + Math.min(0, this.swing), this.twist, this.hand, this.cams.eye, this.rollVis);
-    this.striker.update(dt, this.bat.gripWorld(this.grip), this.swing);
+    this.striker.update(dt, this.bat.gripWorld(this.grip), this.swing, this.bat.gripTopWorld(this.gripTop), this.bat.handleAxisWorld(this.gripAxis));
     const aids = this.mode.aids && playing;
     this.bat.sweetViz.visible = (aids && this.settings.showSweet) || dev.showSweet;
     this.bat.sweetViz.scale.setScalar(sim.assist);
@@ -1022,6 +1025,7 @@ export class Game {
     this.stadium.update(adt);
     this.cams.update(dt, this.ball.mesh.position);
     dev.update(dt);
+    syncPlayerModels();
     this.renderer.render(this.scene, this.cams.camera);
   }
 

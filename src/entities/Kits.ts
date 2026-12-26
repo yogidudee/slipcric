@@ -20,8 +20,9 @@ export function fielderKit(i: number, extra: Partial<Kit> = {}): Kit {
 }
 
 /** Batting side: burnt amber. */
+/** Batting side: gold shirts, deep green helmets. */
 export function batsmanKit(extra: Partial<Kit> = {}): Kit {
-  return { jersey: 0xd97a12, trim: 0x1b1b1f, trousers: 0xc46a0c, skin: SKINS[1], shoes: 0xf2f2f2, helmet: 0x7a3d06, pads: true, gloves: 'batting', ...extra };
+  return { jersey: 0xe9b824, trim: 0x143d2b, trousers: 0xe2b01f, skin: 0x9a6238, shoes: 0xf2f2f2, helmet: 0x143d2b, pads: true, gloves: 'batting', detail: 'high', ...extra };
 }
 
 export function umpireKit(): Kit {

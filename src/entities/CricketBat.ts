@@ -397,6 +397,15 @@ export class CricketBat {
    * @param swing  rotation about the hands (rad): + backswing, - follow-through
    * @param twist  roll of the blade about its long axis during the follow-through
    */
+  /** top hand on the handle, and the handle direction (towards the top of the bat) */
+  gripTopWorld(out: Vector3): Vector3 {
+    return out.setFromMatrixPosition(this.gloveTop.matrixWorld);
+  }
+  handleAxisWorld(out: Vector3): Vector3 {
+    out.setFromMatrixPosition(this.gloveTop.matrixWorld);
+    return out.sub(_a.setFromMatrixPosition(this.gloveBottom.matrixWorld)).normalize();
+  }
+
   /** world position of the hands on the handle */
   gripWorld(out: Vector3): Vector3 {
     return out.setFromMatrixPosition(this.gloveBottom.matrixWorld);

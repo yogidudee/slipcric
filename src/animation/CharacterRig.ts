@@ -13,6 +13,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { PlayerSkin, playerModelReady } from './PlayerModel';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
@@ -58,14 +59,17 @@ export interface Kit {
   hat?: boolean; // wide-brimmed umpire hat
   build?: number; // 0.9 slim .. 1.1 broad
   height?: number;
+  /** 'high' for characters the camera gets close to */
+  detail?: 'high' | 'low';
 }
 
 export const SHARED_BODY_MATERIAL = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
 
-const UPPER = 0.3;
-const FORE = 0.27;
-const THIGH = 0.45;
-const SHIN = 0.44;
+// matched to the skinned model so IK on the joints lands where the model's hands are
+const UPPER = 0.27;
+const FORE = 0.285;
+const THIGH = 0.46;
+const SHIN = 0.438;
 
 function tint(g: BufferGeometry, hex: number): BufferGeometry {
   const c = new Color(hex);
@@ -130,6 +134,10 @@ export class CharacterRig {
   grounded = true;
   private cur: Record<JointName, [number, number, number]> = {} as any;
   private kit: Kit;
+  skin: PlayerSkin | null = null;
+  /** world-space handle grips for this frame (set by holdBat, cleared by apply) */
+  hold: { left: Vector3; right: Vector3; axis: Vector3 } | null = null;
+  private holdBuf = { left: new Vector3(), right: new Vector3(), axis: new Vector3() };
 
   constructor(kit: Kit) {
     this.kit = kit;
@@ -149,21 +157,24 @@ export class CharacterRig {
     const neck = J('neck', chest, 0, 0.26);
     this.head.position.set(0, 0.12, 0.01);
     neck.add(this.head);
-    const shL = J('shL', chest, 0.2 * b, 0.19);
+    const shL = J('shL', chest, 0.19 * b, 0.19);
     const elL = J('elL', shL, 0, -UPPER);
-    const shR = J('shR', chest, -0.2 * b, 0.19);
+    const shR = J('shR', chest, -0.19 * b, 0.19);
     const elR = J('elR', shR, 0, -UPPER);
     this.handL.position.set(0, -FORE - 0.06, 0);
     elL.add(this.handL);
     this.handR.position.set(0, -FORE - 0.06, 0);
     elR.add(this.handR);
-    const hipL = J('hipL', hips, 0.1 * b, -0.02);
+    const hipL = J('hipL', hips, 0.11 * b, -0.02);
     const knL = J('knL', hipL, 0, -THIGH);
     const anL = J('anL', knL, 0, -SHIN);
-    const hipR = J('hipR', hips, -0.1 * b, -0.02);
+    const hipR = J('hipR', hips, -0.11 * b, -0.02);
     const knR = J('knR', hipR, 0, -THIGH);
     const anR = J('anR', knR, 0, -SHIN);
 
+    if (playerModelReady()) {
+      this.skin = new PlayerSkin(this, k);
+    } else {
     // ---- body parts -------------------------------------------------------
     hips.add(bake([ell(0.17, 1.0 * b, 0.72, 0.72, 0, 0.0, 0, k.trousers), ell(0.1, 1, 1, 1, 0.09 * b, -0.06, 0, k.trousers), ell(0.1, 1, 1, 1, -0.09 * b, -0.06, 0, k.trousers)]));
     spine.add(bake([ell(0.155, 1.0 * b, 1.05, 0.72, 0, 0.06, 0, k.jersey)]));
@@ -207,6 +218,7 @@ export class CharacterRig {
     anL.add(foot());
     anR.add(foot());
 
+    }
     const h = k.height ?? 1;
     this.root.scale.setScalar(h);
   }
@@ -298,6 +310,7 @@ export class CharacterRig {
 
   /** write the pose to the skeleton and plant the feet */
   apply(extraY = 0) {
+    this.hold = null;
     for (const n of JOINTS) {
       const c = this.cur[n];
       this.j[n].rotation.set(c[0], c[1], c[2]);
@@ -306,7 +319,7 @@ export class CharacterRig {
       // forward kinematics for both ankles in root space (sagittal + frontal lean of the hip chain)
       const hy = Math.min(this.ankleDrop('hipL', 'knL'), this.ankleDrop('hipR', 'knR'));
       // hy is the lowest ankle relative to the hips joint (negative); keep the sole on the ground
-      this.j.hips.position.y = -hy + 0.062 + extraY;
+      this.j.hips.position.y = -hy + 0.075 + extraY;
     } else {
       this.j.hips.position.y = 0.95 + extraY;
     }
@@ -340,6 +353,20 @@ export class CharacterRig {
     chest.worldToLocal(_v4);
     this.solveArm('shL', 'elL', _v4, 1, weight, spread);
     this.solveArm('shR', 'elR', _v4, -1, weight, spread);
+  }
+
+  /**
+   * Both hands on a bat handle: each hand gets its own point on the handle, and the skinned
+   * model wraps the fingers round the handle axis. Call after apply().
+   */
+  holdBat(top: Vector3, bottom: Vector3, axis: Vector3, leftIsTop: boolean) {
+    this.reachHand(false, leftIsTop ? top : bottom, 1);
+    this.reachHand(true, leftIsTop ? bottom : top, 1);
+    const h = this.holdBuf;
+    h.left.copy(leftIsTop ? top : bottom);
+    h.right.copy(leftIsTop ? bottom : top);
+    h.axis.copy(axis);
+    this.hold = h;
   }
 
   /** one arm only (bowler's appeal, umpire's finger...) to a world target */

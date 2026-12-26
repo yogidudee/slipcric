@@ -9,11 +9,11 @@ export interface LightRig {
 /** Warm key light with one tightly-fitted shadow map over the square, cool sky fill, floodlight kick. */
 export function createLighting(scene: Scene): LightRig {
   scene.fog = new Fog(0xdccdb4, 140, 620);
-  const hemi = new HemisphereLight(0xc4d9ff, 0x55663a, 1.15);
+  const hemi = new HemisphereLight(0xbfd6ff, 0x4d5c34, 0.78);
   scene.add(hemi);
-  scene.add(new AmbientLight(0xffffff, 0.12));
+  scene.add(new AmbientLight(0xffffff, 0.05));
 
-  const sun = new DirectionalLight(0xffdfb0, 3.1);
+  const sun = new DirectionalLight(0xffd9a6, 3.7);
   sun.position.copy(SUN_DIR).multiplyScalar(90).add(sun.target.position.set(0, 0, -8));
   scene.add(sun, sun.target);
   const cam = sun.shadow.camera;
