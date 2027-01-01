@@ -28,8 +28,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CFG } from '../core/Config';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
 import { createGrass } from './Grass';
+import { makeStatic, setStaticLight } from './StaticLit';
 import { createPitch } from './Pitch';
-import { CrowdLayer, createCrowdLayer, crowdTexture } from './Crowd';
+import { CrowdOptions, CrowdSystem, createCrowd, crowdTexture, setCrowdLight } from './Crowd';
+import type { WebGLRenderer } from 'three';
 import { standHeight } from '../core/DeliverySim';
 
 const BRANDS = ['OVENTRA ENERGY', 'ZEPHRA AIR', 'NIMBUS COLA', 'ORBITAL BANK', 'DRAVIK SPORTS', 'QUILLO MOBILE', 'SWEET SPOT', 'HALCYON TYRES', 'NORTHWIND', 'TERRA FOODS'];
@@ -84,7 +86,9 @@ function lampTexture() {
 }
 
 export interface StadiumOptions {
-  crowdInstances: number;
+  renderer: WebGLRenderer;
+  /** null: painted crowd only */
+  crowd: CrowdOptions | null;
 }
 
 /**
@@ -94,7 +98,10 @@ export interface StadiumOptions {
  */
 export class Stadium {
   group = new Group();
-  private crowd: CrowdLayer | null = null;
+  crowd: CrowdSystem | null = null;
+  /** crowd mood, 0 silent .. 1 on their feet; the sound follows the same value */
+  mood = 0.1;
+  private moodBase = 0.12;
   private flags: Mesh[] = [];
   private flagTime = { value: 0 };
   private screenCanvas: HTMLCanvasElement;
@@ -105,6 +112,13 @@ export class Stadium {
   /** world positions of the four floodlight lamp banks */
   towers: Vector3[] = [];
   private nightOnly: Object3D[] = [];
+  /** things near the play that keep full lighting and shadows */
+  private keepLit: Object3D[] = [];
+
+  /** give every fixed structure the cheap pre-computed lighting */
+  bakeStatic(): number {
+    return makeStatic(this.group, [...this.keepLit, ...this.nightOnly, ...(this.crowd ? [this.crowd.group] : [])]);
+  }
   private lampMat!: MeshBasicMaterial;
   private excite = 0;
   private exciteTarget = 0;
@@ -115,7 +129,10 @@ export class Stadium {
     const R = CFG.world.boundaryRadius;
     const g = this.group;
     scene.add(g);
-    g.add(createGrass(), createPitch());
+    const grass = createGrass();
+    const pitch = createPitch();
+    g.add(grass, pitch);
+    this.keepLit.push(grass, pitch);
 
     // boundary rope
     // boundary: triangular foam cushions in alternating sponsor colours, as at a real ground
@@ -134,6 +151,7 @@ export class Stadium {
     );
     rope.position.set(0, 0.005, cz);
     rope.castShadow = false;
+    this.keepLit.push(rope);
     g.add(rope);
 
     // LED advertising boards
@@ -189,7 +207,9 @@ export class Stadium {
     lathe([[67.9, 0], [69.5, 0], [69.5, 2.2], [71, 2.2]], dark);
 
     // seating
-    const crowdTex = [crowdTexture(3), crowdTexture(17, 0.86), crowdTexture(41, 0.8)];
+    // tiers filled with instanced people get a texture of empty seats; the rest keep the painted crowd
+    const filled = opts.crowd ? Math.min(3, opts.crowd.tiers) : 0;
+    const crowdTex = [crowdTexture(3, filled > 0 ? 0 : 0.9), crowdTexture(17, filled > 1 ? 0 : 0.86), crowdTexture(41, filled > 2 ? 0 : 0.8)];
     crowdTex[0].repeat.set(38, 1);
     crowdTex[1].repeat.set(44, 0.8);
     crowdTex[2].repeat.set(50, 1.05);
@@ -282,9 +302,9 @@ export class Stadium {
     for (const a of [0, Math.PI]) lathe([[71, 2.32], [85, 9.32]], new MeshStandardMaterial({ color: 0x14171c, roughness: 0.95, side: DoubleSide }), 12, a - 0.21, 0.42);
 
     // instanced front-row spectators
-    if (opts.crowdInstances > 0) {
-      this.crowd = createCrowdLayer(opts.crowdInstances);
-      g.add(this.crowd.mesh);
+    if (opts.crowd) {
+      this.crowd = createCrowd(opts.renderer, TIERS, opts.crowd);
+      g.add(this.crowd.group);
     }
 
     // ---- sight screens (white, so the red ball stands out) ----
@@ -438,6 +458,26 @@ export class Stadium {
     this.lampMat.color.set(night ? 0xfff6dd : 0x5b6068);
     (this.lampMat as any).toneMapped = !night;
     this.lampMat.needsUpdate = true;
+    if (this.crowd) setCrowdLight(this.crowd, night ? 0.9 : 0.95);
+    setStaticLight(night);
+  }
+
+  /** resting mood the crowd returns to (quiet between balls, rising through the run-up) */
+  setMoodBase(v: number) {
+    this.moodBase = v;
+  }
+  /** near miss: a sharp gasp */
+  gasp() {
+    this.crowd?.gasp();
+    this.exciteTarget = Math.max(this.exciteTarget, 0.5);
+  }
+  /** a six: everybody jumps, starting where the ball lands and running round the ground */
+  wave(x: number, z: number) {
+    this.crowd?.wave(Math.atan2(x, z - CFG.world.fieldCenterZ));
+    this.exciteTarget = 1;
+  }
+  get people() {
+    return this.crowd?.people ?? 0;
   }
 
   setScreen(title: string, big: string, small: string) {
@@ -470,7 +510,10 @@ export class Stadium {
     this.flagTime.value = this.time;
     this.excite += (this.exciteTarget - this.excite) * Math.min(1, dt * 5);
     this.exciteTarget = Math.max(0, this.exciteTarget - dt * 0.33);
-    this.crowd?.setExcitement(this.excite, this.time);
+    // up quickly, down slowly
+    const target = Math.max(this.moodBase, this.excite);
+    this.mood += (target - this.mood) * Math.min(1, dt * (target > this.mood ? 4 : 0.9));
+    this.crowd?.update(this.time, this.mood);
     // LED boards scroll slowly
     this.boardsTex.offset.x = (this.time * 0.004) % 1;
     this.ribbonTex.offset.x = (-this.time * 0.006) % 1;

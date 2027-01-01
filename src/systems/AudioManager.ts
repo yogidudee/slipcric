@@ -1,3 +1,4 @@
+import { PerspectiveCamera, Vector3 } from 'three';
 /**
  * Modular audio. Every sound has a name; if a file exists at `audio/<name>.mp3` (drop
  * licensed recordings into public/audio) it is used, otherwise an original synthesised
@@ -12,6 +13,9 @@ export type SoundName =
   | 'bat_good'
   | 'bat_weak'
   | 'edge'
+  | 'bat_toe'
+  | 'cloth'
+  | 'gasp'
   | 'pad'
   | 'stumps'
   | 'bails'
@@ -24,7 +28,9 @@ export type SoundName =
   | 'appeal'
   | 'ui';
 
-const FILES: SoundName[] = ['ambience', 'footstep', 'bounce', 'bat_middle', 'bat_good', 'bat_weak', 'edge', 'pad', 'stumps', 'bails', 'glove', 'cheer', 'roar', 'groan', 'catch', 'drop', 'appeal', 'ui'];
+const FILES: SoundName[] = ['ambience', 'footstep', 'bounce', 'bat_middle', 'bat_good', 'bat_weak', 'edge', 'bat_toe', 'cloth', 'gasp', 'pad', 'stumps', 'bails', 'glove', 'cheer', 'roar', 'groan', 'catch', 'drop', 'appeal', 'ui'];
+
+const _p = new Vector3();
 
 export class AudioManager {
   enabled = true;
@@ -33,7 +39,12 @@ export class AudioManager {
   private master: GainNode | null = null;
   private buffers = new Map<string, AudioBuffer>();
   private noise: AudioBuffer | null = null;
-  private ambience: { gain: GainNode } | null = null;
+  private ambience: { gain: GainNode; murmur: GainNode; rise: GainNode; roar: GainNode; duck: GainNode } | null = null;
+  /** per-hit variation of pitch, set for each sound so that no two are alike */
+  private vary = 1;
+  private mood = 0.1;
+  private lastGaspMood = 0;
+  private cam: PerspectiveCamera | null = null;
   private crowdLevel = 0.22;
 
   /** call from a user gesture */
@@ -109,48 +120,128 @@ export class AudioManager {
       src.connect(gain);
       src.start();
     } else {
-      // crowd murmur: two bands of slowly breathing filtered noise
-      for (const [freq, q, vol, rate] of [[420, 0.6, 0.5, 0.13], [1100, 0.8, 0.22, 0.21]] as const) {
-        const src = ctx.createBufferSource();
-        src.buffer = this.noise;
-        src.loop = true;
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = freq;
-        bp.Q.value = q;
-        const g = ctx.createGain();
-        g.gain.value = vol;
-        const lfo = ctx.createOscillator();
-        lfo.frequency.value = rate;
-        const lg = ctx.createGain();
-        lg.gain.value = vol * 0.35;
-        lfo.connect(lg).connect(g.gain);
-        lfo.start();
-        src.connect(bp).connect(g).connect(gain);
-        src.start(0, Math.random() * 2);
-      }
+      // the stadium bed in three layers, mixed by the crowd's mood:
+      //   murmur - low talk that is always there
+      //   rise   - brighter, busier noise that comes up with anticipation
+      //   roar   - wide open-throated noise for when they are on their feet
+      const layer = (bands: readonly (readonly [number, number, number, number])[]) => {
+        const lg0 = ctx.createGain();
+        lg0.gain.value = 0;
+        for (const [freq, q, vol, rate] of bands) {
+          const src = ctx.createBufferSource();
+          src.buffer = this.noise;
+          src.loop = true;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = freq;
+          bp.Q.value = q;
+          const g = ctx.createGain();
+          g.gain.value = vol;
+          const lfo = ctx.createOscillator();
+          lfo.frequency.value = rate;
+          const lg = ctx.createGain();
+          lg.gain.value = vol * 0.35;
+          lfo.connect(lg).connect(g.gain);
+          lfo.start();
+          src.connect(bp).connect(g).connect(lg0);
+          src.start(0, Math.random() * 2);
+        }
+        return lg0;
+      };
+      const duck = ctx.createGain();
+      duck.connect(gain);
+      const murmur = layer([[380, 0.6, 0.5, 0.13], [900, 0.8, 0.2, 0.21]]);
+      const rise = layer([[1200, 0.7, 0.4, 0.37], [2300, 0.9, 0.18, 0.55]]);
+      const roar = layer([[520, 0.4, 0.9, 0.9], [1500, 0.5, 0.55, 1.3], [3200, 0.7, 0.2, 1.9]]);
+      murmur.connect(duck);
+      rise.connect(duck);
+      roar.connect(duck);
+      gain.gain.value = 1;
+      this.ambience = { gain, murmur, rise, roar, duck };
+      this.setMood(this.mood);
+      return;
     }
-    this.ambience = { gain };
+    const d0 = ctx.createGain();
+    this.ambience = { gain, murmur: d0, rise: d0, roar: d0, duck: d0 };
+
   }
 
   /** swell the bed of crowd noise (anticipation as the bowler runs in, etc.) */
   setCrowdLevel(level: number) {
     this.crowdLevel = level;
-    if (this.ambience && this.ctx) this.ambience.gain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.4);
+    if (this.ambience && this.ctx && this.buffers.get('ambience')) this.ambience.gain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.4);
+  }
+
+  /** the crowd's mood (0 silent .. 1 roaring) - the same number that moves the people in the stands */
+  setMood(m: number) {
+    const a = this.ambience;
+    if (!a || !this.ctx) {
+      this.mood = m;
+      return;
+    }
+    const t = this.ctx.currentTime;
+    const ss = (lo: number, hi: number) => {
+      const x = Math.min(1, Math.max(0, (m - lo) / (hi - lo)));
+      return x * x * (3 - 2 * x);
+    };
+    a.murmur.gain.setTargetAtTime(0.1 + 0.16 * ss(0, 0.5), t, 0.15);
+    a.rise.gain.setTargetAtTime(0.22 * ss(0.15, 0.6), t, 0.15);
+    a.roar.gain.setTargetAtTime(0.75 * ss(0.55, 1), t, 0.1);
+    this.mood = m;
+  }
+
+  /** a short hush just before bat meets ball, so the crack stands out */
+  duck(seconds = 0.16) {
+    const a = this.ambience;
+    if (!a || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    a.duck.gain.cancelScheduledValues(t);
+    a.duck.gain.setTargetAtTime(0.3, t, 0.025);
+    a.duck.gain.setTargetAtTime(1, t + seconds, 0.09);
+  }
+
+  /** the camera the picture is drawn from: sounds are placed by where they are on screen */
+  setListener(cam: PerspectiveCamera) {
+    this.cam = cam;
+  }
+
+  /**
+   * Play a sound at a place in the world: panned by its position in the picture, quieter and
+   * duller (high frequencies rolled off) the further it is from the camera.
+   */
+  playAt(name: SoundName, gain: number, pos: Vector3, rate = 1) {
+    const cam = this.cam;
+    if (!cam) return this.play(name, gain, 0, rate);
+    _p.copy(pos).project(cam);
+    const pan = _p.z > 1 ? 0 : Math.max(-1, Math.min(1, _p.x));
+    const dist = cam.position.distanceTo(pos);
+    const cutoff = Math.max(700, 18000 / (1 + (dist / 22) * (dist / 22)));
+    this.play(name, gain / (1 + dist / 45), pan, rate, cutoff);
   }
 
   /** @param pan -1..1 stereo position  @param gain 0..1 */
-  play(name: SoundName, gain = 1, pan = 0, rate = 1) {
+  play(name: SoundName, gain = 1, pan = 0, rate = 1, cutoff = 0) {
     try {
       const ctx = this.ctx;
       if (!ctx || !this.master || !this.enabled || ctx.state !== 'running') return;
+      // a little different every time: pitch within about a semitone, level within 1.5 dB
+      const human = name !== 'ui';
+      this.vary = human ? 1 + (Math.random() * 2 - 1) * 0.06 : 1;
+      rate *= this.vary;
       const out = ctx.createGain();
-      out.gain.value = gain;
+      out.gain.value = gain * (human ? 0.84 + Math.random() * 0.32 : 1);
       let node: AudioNode = out;
+      if (cutoff > 0 && cutoff < 16000) {
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = cutoff;
+        out.connect(lp);
+        node = lp;
+      }
       if (ctx.createStereoPanner && pan !== 0) {
         const p = ctx.createStereoPanner();
         p.pan.value = Math.max(-1, Math.min(1, pan));
-        out.connect(p);
+        node.connect(p);
         node = p;
       }
       node.connect(this.master);
@@ -177,7 +268,7 @@ export class AudioManager {
     src.buffer = this.noise;
     const f = ctx.createBiquadFilter();
     f.type = type;
-    f.frequency.value = freq;
+    f.frequency.value = freq * this.vary;
     f.Q.value = q;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
@@ -191,8 +282,8 @@ export class AudioManager {
     const ctx = this.ctx!;
     const o = ctx.createOscillator();
     o.type = type;
-    o.frequency.setValueAtTime(f0, t0);
-    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    o.frequency.setValueAtTime(f0 * this.vary, t0);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1 * this.vary), t0 + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(vol, t0);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
@@ -244,12 +335,25 @@ export class AudioManager {
         this.burst(out, t, 0.018, 'highpass', 4200, 0.7, 0.9, 0.0005);
         this.tone(out, t, 0.02, 3400, 2600, 0.16, 'square');
         break;
+      case 'bat_toe': // jarring clack off the toe: hollow wood, no ring
+        this.burst(out, t, 0.03, 'bandpass', 1500, 3, 0.9);
+        this.tone(out, t, 0.05, 430, 210, 0.5, 'square');
+        this.tone(out, t + 0.012, 0.07, 120, 70, 0.4, 'triangle');
+        break;
+      case 'cloth': // sleeve and trouser swish
+        this.burst(out, t, 0.16, 'highpass', 2600, 0.5, 0.22, 0.05);
+        break;
+      case 'gasp': // thousands breathing in at once
+        this.swell(out, t, 0.12, 0.12, 0.7, 1500, 0.45);
+        break;
       case 'bounce':
         this.burst(out, t, 0.05, 'lowpass', 520, 0.9, 0.7);
         this.tone(out, t, 0.07, 150, 70, 0.5);
         break;
-      case 'pad':
-        this.burst(out, t, 0.07, 'lowpass', 380, 0.8, 0.8);
+      case 'pad': // soft thud with a slap of the leather face
+        this.burst(out, t, 0.07, 'lowpass', 380, 0.8, 0.9);
+        this.burst(out, t, 0.02, 'bandpass', 1700, 1.5, 0.35);
+        this.tone(out, t, 0.06, 110, 60, 0.4);
         break;
       case 'stumps': // rattle of timber
         for (let i = 0; i < 5; i++) {
@@ -265,8 +369,9 @@ export class AudioManager {
         this.burst(out, t, 0.07, 'lowpass', 700, 0.7, 0.9);
         this.tone(out, t, 0.06, 130, 80, 0.3);
         break;
-      case 'footstep':
+      case 'footstep': // boot on turf: thud and a scuff of grass
         this.burst(out, t, 0.05, 'lowpass', 300, 0.7, 0.5);
+        this.burst(out, t + 0.01, 0.04, 'highpass', 3000, 0.5, 0.07, 0.01);
         break;
       case 'cheer':
         this.swell(out, t, 0.25, 0.9, 1.6, 650, 0.5);

@@ -2,10 +2,20 @@ import type { WebGLRenderer } from 'three';
 
 export type Quality = 'low' | 'medium' | 'high';
 
-export const QUALITY: Record<Quality, { maxPixelRatio: number; shadow: number; crowd: number; antialias: boolean }> = {
-  low: { maxPixelRatio: 1.25, shadow: 0, crowd: 0, antialias: false },
-  medium: { maxPixelRatio: 1.75, shadow: 1024, crowd: 1800, antialias: true },
-  high: { maxPixelRatio: 2.5, shadow: 2048, crowd: 4200, antialias: true },
+export interface QualityLevel {
+  /** cap on device pixels per CSS pixel */
+  maxPixelRatio: number;
+  /** shadow-map size of the sun (0 = no shadow maps, blob shadows only) */
+  shadow: number;
+  /** instanced crowd: rows of detailed people, rows of simple people, tiers filled (null = painted crowd) */
+  crowd: { rows0: number; rows1: number; tiers: number } | null;
+  antialias: boolean;
+}
+
+export const QUALITY: Record<Quality, QualityLevel> = {
+  low: { maxPixelRatio: 1.25, shadow: 0, crowd: null, antialias: false },
+  medium: { maxPixelRatio: 1.75, shadow: 1024, crowd: { rows0: 1, rows1: 2, tiers: 1 }, antialias: true },
+  high: { maxPixelRatio: 2.5, shadow: 2048, crowd: { rows0: 2, rows1: 4, tiers: 3 }, antialias: true },
 };
 
 /**

@@ -152,7 +152,7 @@ export class DeliverySim {
   private appealWait = -1;
   private appealOut = false;
   private appealReal = false;
-  private closeMiss = false;
+  closeMiss = false;
 
   constructor(seed = 1) {
     this.rng = new Rng(seed);

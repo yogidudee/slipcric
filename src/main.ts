@@ -16,6 +16,12 @@ try {
       if (new URLSearchParams(location.search).get('audit') === '1') setTimeout(() => m.runAudit(game, true), 1500);
     });
   }
+  if (new URLSearchParams(location.search).has('perf')) {
+    import('./dev/PerfProbe').then((m) => {
+      (window as any).__perf = () => m.runPerf(game);
+      if (new URLSearchParams(location.search).get('perf') === '1') setTimeout(() => m.runPerf(game), 2500);
+    });
+  }
   const loop = new GameLoop((dt) => game.frame(dt));
   loop.start();
   requestAnimationFrame(() => requestAnimationFrame(() => boot.classList.add('gone')));

@@ -157,3 +157,14 @@ After building, the models are compressed with meshopt (the game loads them with
 ```bash
 npx @gltf-transform/cli meshopt player.glb public/models/player.glb --level medium
 ```
+
+## Developer switches (add to the address)
+
+| Switch | What it does |
+|---|---|
+| `?quality=low` / `medium` / `high` | Picture quality. Low: painted crowd, no shadow maps. Medium: one tier of instanced crowd, 1024 shadow map, two shadow-casting floodlights at night. High: every seat instanced, 2048 shadow map, four shadow-casting floodlights. |
+| `?time=night` | Floodlit match (stadium only). |
+| `?pitch=hard` / `green` / `dusty` | How the pitch bounces and turns (`src/physics/PhysicsSettings.ts`). |
+| `?venue=turf` | Indoor-style turf arena. |
+| `?perf=1` | Frame profiler. Run it on the device you care about; after about half a minute it shows processor and graphics-chip time per part of the scene. |
+| `?audit=1` | Five fixed test cameras, a screenshot and frame time from each. |

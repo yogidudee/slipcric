@@ -251,6 +251,11 @@ export class TurfArena {
 
   setScreen(_title: string, _big: string, _small: string) {}
   cheer(_amount: number) {}
+  mood = 0.05;
+  people = 0;
+  setMoodBase(_v: number) {}
+  gasp() {}
+  wave(_x: number, _z: number) {}
   update(_dt: number) {}
 }
 

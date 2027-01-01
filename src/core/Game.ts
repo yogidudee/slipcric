@@ -5,7 +5,7 @@ import { FIELD_BOX } from '../systems/CatchingSystem';
 import { TURF, TurfArena, createTurfLighting } from '../environment/TurfArena';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { syncPlayerModels } from '../animation/PlayerModel';
-import { ACESFilmicToneMapping, Color, EquirectangularReflectionMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh } from 'three';
+import { ACESFilmicToneMapping, Color, EquirectangularReflectionMapping, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Vector3, WebGLRenderer, Mesh, Frustum, Matrix4, Sphere } from 'three';
 import { CFG, Hand } from './Config';
 import { DeliverySim, Outcome, SimEvent } from './DeliverySim';
 import { AppState, DeliveryState } from './GameState';
@@ -22,6 +22,7 @@ import { Stadium } from '../environment/Stadium';
 import { createSkyTexture } from '../environment/Sky';
 import { LightRig, createLighting } from '../environment/Lighting';
 import { DeliverySpec, generateDelivery } from '../physics/DeliveryGenerator';
+import type { CharacterRig } from '../animation/CharacterRig';
 import { PHYS } from '../physics/PhysicsSettings';
 import { createStumps } from '../physics/WicketPhysics';
 import { AudioManager } from '../systems/AudioManager';
@@ -43,6 +44,9 @@ import { createArrivalMarker } from '../debug/PhysicsVisualizer';
 
 const H = 1 / CFG.timing.physicsHz;
 const _v = new Vector3();
+const _frustum = new Frustum();
+const _pm = new Matrix4();
+const _sphere = new Sphere(new Vector3(), 1.6);
 const _aim = { x: 0, y: 0 };
 
 export class Game {
@@ -107,7 +111,10 @@ export class Game {
   private skipping = false;
   private twist = 0;
   private bounceCount = 0;
+  private allRigs: CharacterRig[] = [];
   private stepPhase = 0;
+  private stepAcc = 0;
+  private ducked = false;
   private pausedFrom: AppState = 'play';
   private time = 0;
 
@@ -157,11 +164,12 @@ export class Game {
       this.lights = createTurfLighting(this.scene);
       this.stadium = new TurfArena(this.scene);
     } else {
-      const stadium = new Stadium(this.scene, { crowdInstances: QUALITY[quality].crowd });
+      const stadium = new Stadium(this.scene, { renderer: this.renderer, crowd: QUALITY[quality].crowd });
       this.stadium = stadium;
       this.lights = createLighting(this.scene, stadium.towers);
       this.lights.setTime!(this.night ? 'night' : 'day');
       stadium.setNight(this.night);
+      stadium.bakeStatic();
       if (this.night) {
         this.scene.background = new Color(0x04060a);
         (this.scene as any).backgroundIntensity = 0.35;
@@ -187,7 +195,8 @@ export class Game {
       this.scene.add(v.rig.root, v.shadow);
     });
     this.cams.blockers = [this.bowler, this.umpire, this.nonStriker, this.striker, ...this.fielders].map((p) => p.rig.root);
-    this.contact = new ContactShadows([this.bowler, this.umpire, this.nonStriker, this.striker, ...this.fielders].map((p) => p.rig));
+    this.allRigs = [this.bowler, this.umpire, this.nonStriker, this.striker, ...this.fielders].map((p) => p.rig);
+    this.contact = new ContactShadows(this.allRigs);
     this.scene.add(this.contact.mesh);
     this.stumpsFar.sync(this.farState);
 
@@ -464,6 +473,8 @@ export class Game {
     this.cams.set('first', { duration: 0.55 });
     this.hud.skipHint(false);
     this.audio.setCrowdLevel(0.2);
+    this.stadium.setMoodBase(0.12);
+    this.ducked = false;
   }
 
   /** developer: throw the current ball away and bowl it again */
@@ -479,6 +490,7 @@ export class Game {
     this.hud.hideBanner();
     this.bowler.startRunup(this.settings.quickPlay ? 2.0 : CFG.timing.runupDuration);
     this.audio.setCrowdLevel(0.3);
+    this.stepAcc = 0;
   }
 
   private release() {
@@ -487,6 +499,7 @@ export class Game {
     const spec = generateDelivery({ type: plan.type, speedKmh: plan.speedKmh, hand: this.hand, rng: this.sim.rng, release: hand, seam: plan.seam, swingScale: plan.swingScale });
     this.spec = spec;
     this.sim.release(spec);
+    this.audio.playAt('cloth', 0.8, hand);
     this.dstate = 'live';
     this.acc = 0;
     this.hud.speed(spec.speedKmh, spec.type);
@@ -543,41 +556,44 @@ export class Game {
     const pan = clamp(b.pos.x * 0.25, -1, 1);
     switch (e.type) {
       case 'bounce':
-        if (this.bounceCount++ < 4) this.audio.play('bounce', clamp(e.speed / 30, 0.15, 0.9) * (e.pitch ? 1 : 0.6), pan);
+        if (this.bounceCount++ < 4) this.audio.playAt('bounce', clamp(e.speed / 30, 0.15, 0.9) * (e.pitch ? 1 : 0.6), b.pos);
         break;
       case 'contact': {
         this.followT = 0;
         if (e.edge) {
-          this.audio.play('edge', e.feather ? 0.45 : 0.9, pan, e.feather ? 1.2 : 1);
+          this.audio.playAt('edge', e.feather ? 0.45 : 0.9, b.pos, e.feather ? 1.2 : 1);
           if (e.feather) this.haptics.feather();
           else this.haptics.edge();
           this.cams.addShake(e.feather ? 0.012 : 0.03);
           const name = e.feather ? 'FAINT EDGE' : `${e.edge.toUpperCase()} EDGE`;
           this.hud.banner(name, '', 'white', true, 1.1);
           this.shownHeadline = name;
+        } else if (e.kind === 'toe' || e.region === 'toe') {
+          this.audio.playAt('bat_toe', 0.9, b.pos);
+          this.haptics.weak();
         } else if (sim.swingIntent === null && e.kind === 'weak') {
-          this.audio.play('bat_weak', 0.7, pan);
+          this.audio.playAt('bat_weak', 0.7, b.pos);
           this.haptics.weak?.();
           this.hud.banner('BLOCKED', 'Swing the phone to play a shot', 'white', true, 1.2);
           this.shownHeadline = 'BLOCKED';
         } else if (sim.swingIntent && sim.swingIntent.scoop) {
-          this.audio.play('bat_good', 0.9, pan);
+          this.audio.playAt('bat_good', 0.9, b.pos);
           this.haptics.good();
           this.hud.banner('SCOOP', '', 'lime', true, 1.0);
           this.shownHeadline = 'SCOOP';
         } else if (e.quality >= CFG.contact.six) {
-          this.audio.play('bat_middle', 1, pan);
+          this.audio.playAt('bat_middle', 1, b.pos);
           this.haptics.middle();
           this.setSlow(0.06, 0.07);
           this.hud.banner('PERFECT MIDDLE', '', 'lime', true, 1.0);
         } else if (e.quality >= CFG.contact.four) {
-          this.audio.play('bat_middle', 0.8, pan, 1.12);
+          this.audio.playAt('bat_middle', 0.8, b.pos, 1.12);
           this.haptics.good();
         } else if (e.quality >= CFG.contact.good) {
-          this.audio.play('bat_good', 0.85, pan);
+          this.audio.playAt('bat_good', 0.85, b.pos);
           this.haptics.good();
         } else {
-          this.audio.play('bat_weak', 0.8, pan);
+          this.audio.playAt('bat_weak', 0.8, b.pos);
           this.haptics.weak();
         }
         const kind = e.kind;
@@ -595,6 +611,14 @@ export class Game {
         break;
       }
       case 'miss':
+        // beaten by a whisker: the whole ground draws breath
+        if (sim.closeMiss) {
+          this.stadium.gasp();
+          this.audio.play('gasp', 0.8);
+        }
+        break;
+      case 'pad':
+        this.audio.playAt('pad', 0.9, b.pos);
         break;
       case 'catchPlanned': {
         const p = e.plan;
@@ -606,10 +630,10 @@ export class Game {
         break;
       }
       case 'keeperTake':
-        this.audio.play('glove', 0.7, pan);
+        this.audio.playAt('glove', 0.7, b.pos);
         break;
       case 'caught':
-        this.audio.play('glove', 1, pan);
+        this.audio.playAt('glove', 1, b.pos);
         this.setSlow(0.3, 0.45);
         if (!(sim.feather && e.fielder.role === 'keeper')) {
           this.audio.play('catch', 0.8);
@@ -621,7 +645,7 @@ export class Game {
         }
         break;
       case 'dropped':
-        this.audio.play('glove', 0.8, pan);
+        this.audio.playAt('glove', 0.8, b.pos);
         this.audio.play('drop', 0.8);
         this.setSlow(0.3, 0.5);
         this.hud.banner('DROPPED', `${e.fielder.name} puts it down`, 'lime', false, 1.8);
@@ -663,6 +687,8 @@ export class Game {
         if (e.runs === 6) {
           this.audio.play('roar', 1);
           this.stadium.cheer(1);
+          // the jump starts where the ball comes down and runs round the ground
+          this.stadium.wave(b.pos.x + b.vel.x * 0.8, b.pos.z + b.vel.z * 0.8);
           this.hud.banner('SIX', sim.quality >= CFG.contact.six ? 'Perfect middle' : '', 'lime', false, 2.4);
           this.shownHeadline = 'SIX';
           this.umpire.show('six');
@@ -677,7 +703,7 @@ export class Game {
       case 'crowdCatch':
         break;
       case 'fielded':
-        this.audio.play('glove', 0.35, pan);
+        this.audio.playAt('glove', 0.35, b.pos);
         break;
       case 'dead':
         this.onDead(e.outcome);
@@ -1008,12 +1034,16 @@ export class Game {
     const fire = this.bowler.update(playing ? sdt : this.state === 'paused' ? 0 : dt, this.dstate === 'live' || this.dstate === 'hold' ? bowlerState : null);
     if (fire && this.dstate === 'runup') this.release();
     if (this.bowler.active && !this.bowler.released && this.dstate === 'runup') {
-      // footsteps in time with the run cycle
-      const ph = Math.floor((this.bowler.t * 5.2) % 2);
+      // footsteps: the run-up gathers pace, so the steps come quicker and land harder
+      const prog = clamp(1 + this.bowler.t / CFG.timing.runupDuration, 0, 1);
+      this.stepAcc += sdt * (2.6 + 3.2 * prog);
+      const ph = Math.floor(this.stepAcc % 2);
       if (ph !== this.stepPhase) {
         this.stepPhase = ph;
-        this.audio.play('footstep', clamp(0.12 + (this.bowler.t + 2.7) * 0.1, 0.1, 0.45));
+        this.audio.playAt('footstep', 0.5 + 0.9 * prog, this.bowler.rig.root.position);
       }
+      // and the crowd rises with him
+      this.stadium.setMoodBase(0.14 + 0.36 * prog);
     }
     const b = sim.ball;
     if (b.held) {
@@ -1093,10 +1123,27 @@ export class Game {
       const maps = this.renderer.shadowMap.enabled;
       const far = (p: Vector3) => !maps || Math.abs(p.x) > 22 || p.z > 19 || p.z < -37;
       for (const f of this.fielders) f.shadow.visible = far(f.rig.root.position);
+      // only players the shadow map can reach are drawn into it; nobody outside the picture is drawn at all
+      _frustum.setFromProjectionMatrix(_pm.multiplyMatrices(this.cams.camera.projectionMatrix, this.cams.camera.matrixWorldInverse));
+      for (const r of this.allRigs) {
+        const sk = r.skin;
+        if (!sk) continue;
+        const p = r.root.position;
+        sk.setCasting(!far(p));
+        _sphere.center.set(p.x, 1, p.z);
+        sk.scene.visible = !far(p) || _frustum.intersectsSphere(_sphere);
+      }
       this.umpire.shadow.visible = far(this.umpire.rig.root.position);
       this.nonStriker.shadow.visible = far(this.nonStriker.rig.root.position);
       this.striker.shadow.visible = far(this.striker.rig.root.position);
       this.bowlerShadow.visible = far(this.bowler.rig.root.position);
+    }
+    // the sound follows the picture: same camera, same crowd mood
+    this.audio.setListener(this.cams.camera);
+    this.audio.setMood(this.stadium.mood);
+    if (!this.ducked && this.dstate === 'live' && sim.timeToContact > 0 && sim.timeToContact < 0.13) {
+      this.ducked = true;
+      this.audio.duck(0.16);
     }
     this.renderer.render(this.scene, this.cams.camera);
   }

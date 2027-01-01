@@ -247,6 +247,14 @@ export class PlayerSkin {
   private jointQ = {} as Record<JointName, Quaternion>;
   private gripObj = {} as Record<'l' | 'r', Object3D>;
   private rootBone!: Bone;
+  private meshes: Mesh[] = [];
+  private casting = true;
+  /** far from the pitch the shadow map does not reach, so the player is left out of the shadow pass */
+  setCasting(on: boolean) {
+    if (on === this.casting) return;
+    this.casting = on;
+    for (const m of this.meshes) m.castShadow = on;
+  }
 
   private t: Template;
 
@@ -314,6 +322,7 @@ export class PlayerSkin {
       }
       m.material = mat;
       m.castShadow = true;
+      this.meshes.push(m as Mesh);
       m.receiveShadow = false;
       m.frustumCulled = false; // bounds are for the bind pose, and the pose moves a long way
     });
