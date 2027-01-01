@@ -1,5 +1,6 @@
 import { Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { CFG } from '../core/Config';
+import { applySurface } from '../animation/Surface';
 import { blobTexture, canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
 import type { BallState } from '../physics/BallPhysics';
 import { clamp } from '../core/Rng';
@@ -53,7 +54,8 @@ export class CricketBall {
   private shadowMat: MeshBasicMaterial;
 
   constructor() {
-    const mat = new MeshStandardMaterial({ map: ballTexture(), roughness: 0.36, metalness: 0.02, emissive: 0x3a0306, emissiveIntensity: 0.55 });
+    // lacquered leather: a raised, stitched seam, one side kept polished and the other scuffed
+    const mat = applySurface(new MeshStandardMaterial({ map: ballTexture(), roughness: 0.75, metalness: 0, emissive: 0x3a0306, emissiveIntensity: 0.35 }), { tex: './textures/pbr/ball_nr.jpg', scale: 1, strength: 1.4, uv: true });
     this.mesh = new Mesh(new SphereGeometry(CFG.world.ballRadius, 28, 18), mat);
     this.mesh.castShadow = true;
     // seam upright, pointing down the pitch

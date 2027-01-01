@@ -6,17 +6,19 @@
  * origin, the bowler's stumps at z = -20.12. The batsman looks down -Z, so +X is
  * the OFF side for a right-hander (`hand = +1`) and the leg side for a left-hander.
  */
+import { PHYS } from '../physics/PhysicsSettings';
+
 export const CFG = {
   world: {
-    g: 9.81,
+    g: PHYS.gravity, // ball physics values live in physics/PhysicsSettings.ts
     pitchLength: 20.12,
     pitchHalfWidth: 1.525,
     creaseDist: 1.22,
     stumpHeight: 0.711,
     stumpRadius: 0.0175,
     stumpOffset: 0.0968, // centre of off/leg stump from middle (overall wicket width 22.86 cm)
-    ballRadius: 0.036,
-    ballMass: 0.16,
+    ballRadius: PHYS.ballRadius,
+    ballMass: PHYS.ballMass,
     boundaryRadius: 65,
     fieldCenterZ: -10.06,
   },
@@ -76,25 +78,13 @@ export const CFG = {
     weakSpeedMin: 2.5,
     weakSpeedMax: 7,
     power: 1,
-    dragK: 0.0062,
-  },
-
-  ball: {
-    pitchRestitution: 0.52,
-    pitchFriction: 0.18,
-    outfieldRestitution: 0.45,
-    outfieldBounceLoss: 0.09,
-    rollDecel: 3.2,
-    pitchRollDecel: 2.0,
   },
 
   bowling: {
     releaseHeightMin: 2.02,
     releaseHeightMax: 2.2,
-    releaseZ: -19.0,
+    releaseZ: -18.5, // where the bowler's hand is at release (front foot on the popping crease at -18.9)
     releaseX: 0.36,
-    swingAccel: 1.3, // m/s^2 of lateral acceleration for "mild" swing
-    seamDeviation: 0.35, // m/s of random lateral kick off the seam on harder levels
     speeds: {
       practice: [65, 85],
       easy: [80, 100],
@@ -147,7 +137,7 @@ export const CFG = {
   },
 
   timing: {
-    physicsHz: 240,
+    physicsHz: 1 / PHYS.dt,
     runupDuration: 2.7,
     betweenBalls: 1.5,
     quickBetweenBalls: 0.55,

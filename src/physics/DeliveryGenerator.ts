@@ -1,7 +1,8 @@
 import { Vector3 } from 'three';
 import { CFG, Hand } from '../core/Config';
 import { Rng } from '../core/Rng';
-import { BallState, createBall, stepBall } from './BallPhysics';
+import { BallState, createBall, setBackspin, stepBall } from './BallPhysics';
+import { AERO_K, PHYS, PitchType, swingCoefficient } from './PhysicsSettings';
 
 export const DELIVERY_TYPES = [
   'straight',
@@ -33,7 +34,12 @@ export interface DeliverySpec {
   speedKmh: number;
   release: Vector3;
   vel: Vector3;
+  /** sideways acceleration from swing at release, m/s^2 (for display and tests) */
   swingAx: number;
+  /** seam tilt that produces it, rad */
+  seamAngle: number;
+  wear: number;
+  pitch: PitchType;
   seamDv: number;
   pitchX: number;
   pitchZ: number;
@@ -71,6 +77,9 @@ export interface DeliveryRequest {
   /** 0..1 amount of seam movement off the pitch */
   seam?: number;
   swingScale?: number;
+  /** 0 new .. 1 very worn */
+  wear?: number;
+  pitch?: PitchType;
 }
 
 const _sim = createBall();
@@ -79,28 +88,31 @@ export function applySpecToBall(spec: DeliverySpec, b: BallState) {
   b.pos.copy(spec.release);
   b.prev.copy(spec.release);
   b.vel.copy(spec.vel);
-  b.swingAx = spec.swingAx;
+  b.seamAngle = spec.seamAngle;
+  b.wear = spec.wear;
+  b.pitch = spec.pitch;
   b.seamDv = spec.seamDv;
-  b.drag = 0;
-  b.pitchRestitution = CFG.ball.pitchRestitution;
-  b.pitchFriction = CFG.ball.pitchFriction;
   b.bounces = 0;
   b.rolling = false;
   b.stopped = false;
   b.held = false;
   b.justBounced = false;
-  b.spinAxis.set(1, 0, 0);
-  b.spinRate = 38;
+  setBackspin(b, PHYS.bowlerBackspin);
 }
 
 /** simulate the delivery to the batting plane; returns false if it never arrives sensibly */
 function predictArrival(spec: DeliverySpec): boolean {
   applySpecToBall(spec, _sim);
-  const dt = 1 / 240;
+  const dt = PHYS.dt;
   let t = 0;
+  spec.pitchX = NaN;
   while (t < 3) {
     stepBall(_sim, dt);
     t += dt;
+    if (_sim.justBounced && _sim.bounces === 1) {
+      spec.pitchX = _sim.pos.x;
+      spec.pitchZ = _sim.pos.z;
+    }
     if (_sim.pos.z >= CFG.bat.planeZ) {
       const f = (CFG.bat.planeZ - _sim.prev.z) / (_sim.pos.z - _sim.prev.z || 1);
       spec.arrivalX = _sim.prev.x + (_sim.pos.x - _sim.prev.x) * f;
@@ -130,6 +142,9 @@ export function generateDelivery(req: DeliveryRequest): DeliverySpec {
     release: new Vector3(),
     vel: new Vector3(),
     swingAx: 0,
+    seamAngle: 0,
+    wear: req.wear ?? PHYS.defaultWear,
+    pitch: req.pitch ?? PHYS.defaultPitch,
     seamDv: 0,
     pitchX: 0,
     pitchZ: 0,
@@ -144,35 +159,36 @@ export function generateDelivery(req: DeliveryRequest): DeliverySpec {
     const speed = req.speedKmh / 3.6;
     const zp = rng.range(recipe.len[0], recipe.len[1]);
     const xTarget = rng.range(recipe.x[0], recipe.x[1]) * hand;
-    spec.swingAx = recipe.swing * hand * B.swingAccel * (req.swingScale ?? 1) * rng.range(0.75, 1.15);
-    spec.seamDv = (req.seam ?? 0) * B.seamDeviation * rng.range(-1, 1);
-    spec.pitchZ = zp;
+    spec.seamAngle = recipe.swing * hand * PHYS.swingSeamAngle * (req.swingScale ?? 1) * rng.range(0.75, 1.15);
+    spec.swingAx = AERO_K * swingCoefficient(spec.seamAngle, speed, spec.wear) * speed * speed;
+    const seam = (req.seam ?? 0) * PHYS.seamDeviation * rng.range(-1, 1);
 
-    const dz = zp - spec.release.z;
-    let vz = speed;
-    let t = dz / vz;
-    let vy0 = 0;
-    // two passes so the total release speed (not just its z component) matches the request
-    for (let i = 0; i < 2; i++) {
-      t = dz / vz;
-      vy0 = (r - spec.release.y + 0.5 * g * t * t) / t;
-      vz = Math.sqrt(Math.max(1, speed * speed - vy0 * vy0));
-    }
-    t = dz / vz;
-    vy0 = (r - spec.release.y + 0.5 * g * t * t) / t;
-
-    // shoot for the requested arrival line by correcting the pitching line
-    let xp = xTarget;
-    const seam = spec.seamDv;
-    spec.seamDv = 0; // aim without the random kick, then add it back
+    // Shooting: aim with a drag-free estimate, simulate the real flight (drag, swing, lift),
+    // and move the aim point by the miss until the ball pitches on the length and arrives on the line.
+    let aimZ = zp;
+    let aimX = xTarget;
     let ok = false;
-    for (let i = 0; i < 5; i++) {
-      const vx0 = (xp - spec.release.x - 0.5 * spec.swingAx * t * t) / t;
-      spec.vel.set(vx0, vy0, vz);
-      spec.pitchX = xp;
+    spec.seamDv = 0; // aim without the random kick, then add it back
+    for (let i = 0; i < 7; i++) {
+      const dz = aimZ - spec.release.z;
+      let vz = speed;
+      let t = dz / vz;
+      let vy0 = 0;
+      // two passes so the total release speed (not just its z component) matches the request
+      for (let j = 0; j < 3; j++) {
+        t = dz / vz;
+        vy0 = (r - spec.release.y + 0.5 * g * t * t) / t;
+        const vx0 = (aimX - spec.release.x) / t;
+        vz = Math.sqrt(Math.max(1, speed * speed - vy0 * vy0 - vx0 * vx0));
+      }
+      spec.vel.set((aimX - spec.release.x) / t, vy0, vz);
       ok = predictArrival(spec);
-      if (!ok) break;
-      xp += xTarget - spec.arrivalX;
+      if (!ok || Number.isNaN(spec.pitchX)) {
+        ok = false;
+        break;
+      }
+      aimZ += zp - spec.pitchZ;
+      aimX += xTarget - spec.arrivalX;
     }
     spec.seamDv = seam;
     if (ok) ok = predictArrival(spec);

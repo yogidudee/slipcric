@@ -1,4 +1,6 @@
 import { Vector3 } from 'three';
+import { createBall, setBackspin, stepBall } from './BallPhysics';
+import { PHYS } from './PhysicsSettings';
 import { CFG, Hand } from '../core/Config';
 import { Rng, clamp, lerp } from '../core/Rng';
 import { BatContact, BatPose } from './BatCollision';
@@ -25,24 +27,25 @@ export function distanceToRope(x: number, z: number, dx: number, dz: number): nu
   return -b + Math.sqrt(Math.max(0, b * b - c));
 }
 
-/** carry distance (first landing) of a ball launched with drag - used to size sixes */
-function carryDistance(speed: number, elevRad: number, y0: number): number {
-  const k = CFG.shot.dragK;
-  const g = CFG.world.g;
-  const dt = 1 / 60;
-  let vx = speed * Math.cos(elevRad);
-  let vy = speed * Math.sin(elevRad);
-  let x = 0;
-  let y = y0;
-  for (let i = 0; i < 900; i++) {
-    const sp = Math.hypot(vx, vy);
-    vx += -k * sp * vx * dt;
-    vy += (-g - k * sp * vy) * dt;
-    x += vx * dt;
-    y += vy * dt;
-    if (y <= CFG.world.ballRadius) break;
-  }
-  return x;
+const _carry = createBall();
+/** backspin of a struck ball: full for a clean lofted hit, less for a soft one */
+export function shotBackspin(speed: number): number {
+  return PHYS.shotBackspin * Math.min(1, speed / 30);
+}
+/** carry distance (first landing) of a hit, flown with the real ball physics - used to size sixes */
+export function carryDistance(speed: number, elevRad: number, y0: number): number {
+  const b = _carry;
+  b.held = false;
+  b.stopped = b.rolling = false;
+  b.bounces = 0;
+  b.seamAngle = 0;
+  b.seamDv = 0;
+  b.pos.set(0, y0, 0);
+  b.vel.set(0, speed * Math.sin(elevRad), -speed * Math.cos(elevRad));
+  setBackspin(b, shotBackspin(speed));
+  // far from the pitch so the landing is judged on its own
+  for (let i = 0; i < 4000 && b.bounces === 0; i++) stepBall(b, 1 / 120);
+  return -b.pos.z;
 }
 
 export function speedForCarry(target: number, elevRad: number, y0: number): number {

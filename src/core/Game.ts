@@ -1,3 +1,6 @@
+import { ContactShadows } from '../environment/ContactShadows';
+/** tone-mapping exposure per time of day (ACES filmic) */
+const EXPOSURE = { day: 0.74, night: 0.9 };
 import { FIELD_BOX } from '../systems/CatchingSystem';
 import { TURF, TurfArena, createTurfLighting } from '../environment/TurfArena';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
@@ -19,6 +22,7 @@ import { Stadium } from '../environment/Stadium';
 import { createSkyTexture } from '../environment/Sky';
 import { LightRig, createLighting } from '../environment/Lighting';
 import { DeliverySpec, generateDelivery } from '../physics/DeliveryGenerator';
+import { PHYS } from '../physics/PhysicsSettings';
 import { createStumps } from '../physics/WicketPhysics';
 import { AudioManager } from '../systems/AudioManager';
 import { HapticsManager } from '../systems/HapticsManager';
@@ -55,6 +59,8 @@ export class Game {
   perf: PerformanceManager;
   stadium: Stadium | TurfArena;
   turf = false;
+  night = false;
+  private contact!: ContactShadows;
   lights: LightRig;
   bat = new CricketBat();
   ball = new CricketBall();
@@ -107,6 +113,8 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement) {
     const params = new URLSearchParams(location.search);
+    const pitchParam = params.get('pitch');
+    if (pitchParam === 'hard' || pitchParam === 'green' || pitchParam === 'dusty') PHYS.defaultPitch = pitchParam;
     const q = params.get('quality') as Quality | null;
     if (q && QUALITY[q]) this.settings.quality = q;
     const quality = this.settings.quality;
@@ -120,14 +128,16 @@ export class Game {
     this.perf = new PerformanceManager(this.renderer, quality);
 
     this.turf = params.get('venue') === 'turf';
+    this.night = !this.turf && params.get('time') === 'night';
     // sky doubles as background and image-based lighting
     const sky = createSkyTexture();
     this.scene.background = sky;
     const pmrem = new PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromEquirectangular(sky).texture;
-    (this.scene as any).environmentIntensity = 0.8;
+    // by day the HDRI sky is the only fill light; at night it is little more than a dark backdrop
+    (this.scene as any).environmentIntensity = this.night ? 0.08 : 0.6;
     // photographed sky (Poly Haven, CC0) replaces the painted one as soon as it has loaded
-    new RGBELoader().load(this.turf ? './textures/night_1k.hdr' : './textures/sky_1k.hdr', (hdr) => {
+    new RGBELoader().load(this.turf || this.night ? './textures/night_1k.hdr' : './textures/sky_1k.hdr', (hdr) => {
       hdr.mapping = EquirectangularReflectionMapping;
       this.scene.background = hdr;
       const old = this.scene.environment;
@@ -147,8 +157,17 @@ export class Game {
       this.lights = createTurfLighting(this.scene);
       this.stadium = new TurfArena(this.scene);
     } else {
-      this.lights = createLighting(this.scene);
-      this.stadium = new Stadium(this.scene, { crowdInstances: QUALITY[quality].crowd });
+      const stadium = new Stadium(this.scene, { crowdInstances: QUALITY[quality].crowd });
+      this.stadium = stadium;
+      this.lights = createLighting(this.scene, stadium.towers);
+      this.lights.setTime!(this.night ? 'night' : 'day');
+      stadium.setNight(this.night);
+      if (this.night) {
+        this.scene.background = new Color(0x04060a);
+        (this.scene as any).backgroundIntensity = 0.35;
+      }
+      // exposure is set so mown grass sits in the middle of the range and white kit keeps its folds
+      this.renderer.toneMappingExposure = this.night ? EXPOSURE.night : EXPOSURE.day;
     }
     this.lights.setShadows(QUALITY[quality].shadow);
 
@@ -168,6 +187,8 @@ export class Game {
       this.scene.add(v.rig.root, v.shadow);
     });
     this.cams.blockers = [this.bowler, this.umpire, this.nonStriker, this.striker, ...this.fielders].map((p) => p.rig.root);
+    this.contact = new ContactShadows([this.bowler, this.umpire, this.nonStriker, this.striker, ...this.fielders].map((p) => p.rig));
+    this.scene.add(this.contact.mesh);
     this.stumpsFar.sync(this.farState);
 
     this.input = new InputManager(canvas);
@@ -935,13 +956,20 @@ export class Game {
 
       // ---- fixed-step physics
       if (this.dstate === 'live' || this.dstate === 'hold') {
+        // the striker's shins (pads) as they stand now, for the ball-v-pad collision
+        if (sim.pads.length === 0) sim.pads.push({ a: new Vector3(), b: new Vector3() }, { a: new Vector3(), b: new Vector3() });
+        const sj = this.striker.rig.j;
+        sim.pads[0].a.setFromMatrixPosition(sj.knL.matrixWorld);
+        sim.pads[0].b.setFromMatrixPosition(sj.anL.matrixWorld);
+        sim.pads[1].a.setFromMatrixPosition(sj.knR.matrixWorld);
+        sim.pads[1].b.setFromMatrixPosition(sj.anR.matrixWorld);
         this.acc += sdt;
         if (dev.stepOnce) {
           this.acc = H;
           dev.stepOnce = false;
         }
         let n = 0;
-        while (this.acc >= H && n < 60) {
+        while (this.acc >= H && n < PHYS.maxStepsPerFrame) {
           // the bat keeps following the player between steps; the pose is already current
           sim.swingIntent = this.swingIntent();
           sim.step(H);
@@ -1058,6 +1086,17 @@ export class Game {
         const p = f.rig.root.position;
         f.rig.root.visible = f.shadow.visible = Math.abs(p.x) < TURF.HW - 0.6 && p.z < TURF.Z0 - 0.6 && p.z > TURF.Z1 + 0.6;
       }
+    }
+    this.contact.update(this.night || this.turf ? 0.62 : 0.5);
+    if (!this.turf) {
+      // real shadow maps cover the square; beyond it (or with shadows off) the cheap blob stands in
+      const maps = this.renderer.shadowMap.enabled;
+      const far = (p: Vector3) => !maps || Math.abs(p.x) > 22 || p.z > 19 || p.z < -37;
+      for (const f of this.fielders) f.shadow.visible = far(f.rig.root.position);
+      this.umpire.shadow.visible = far(this.umpire.rig.root.position);
+      this.nonStriker.shadow.visible = far(this.nonStriker.rig.root.position);
+      this.striker.shadow.visible = far(this.striker.rig.root.position);
+      this.bowlerShadow.visible = far(this.bowler.rig.root.position);
     }
     this.renderer.render(this.scene, this.cams.camera);
   }

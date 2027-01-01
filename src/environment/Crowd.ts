@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, SphereGeometry, Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, SphereGeometry, Texture } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
 import { CFG } from '../core/Config';
@@ -144,7 +144,7 @@ export interface CrowdLayer {
  */
 export function createCrowdLayer(count: number): CrowdLayer {
   const geo = spectatorGeometry();
-  const mat = new MeshLambertMaterial();
+  const mat = new MeshStandardMaterial({ roughness: 1 });
   const uniforms = { uTime: { value: 0 }, uExcite: { value: 0 } };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;

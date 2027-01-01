@@ -209,7 +209,6 @@ describe('catching', () => {
     placeField(fielders, 1, 100);
     const ball = createBall();
     ball.held = false;
-    ball.drag = CFG.shot.dragK;
     // lofted over mid-wicket's head, 12 m up as it passes him
     ball.pos.set(0, 1, -1);
     ball.vel.set(-22, 17, -8);

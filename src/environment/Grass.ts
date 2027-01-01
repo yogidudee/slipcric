@@ -90,7 +90,7 @@ export function createGrass(): Group {
     if (srgb) t.colorSpace = SRGBColorSpace;
     return t;
   };
-  const mat = new MeshStandardMaterial({ map: tile('./textures/grass_color.jpg', true), normalMap: tile('./textures/grass_normal.jpg', false), normalScale: new Vector2(0.9, 0.9), vertexColors: true, roughness: 0.92, metalness: 0 });
+  const mat = new MeshStandardMaterial({ map: tile('./textures/grass_color.jpg', true), normalMap: tile('./textures/grass_normal.jpg', false), normalScale: new Vector2(0.9, 0.9), vertexColors: true, roughness: 1, metalness: 0 });
   const extent = N * CELL * 2;
   const mow = { value: mowTexture(extent) };
   const mowXf = { value: [3.2 / extent, -cz / extent + 0.5] };

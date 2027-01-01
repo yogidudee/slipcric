@@ -26,7 +26,7 @@ export function fielderKit(i: number, extra: Partial<Kit> = {}): Kit {
     cap: 0x0f2445,
     number: NUMBERS[i % NUMBERS.length],
     name: NAMES[i % NAMES.length],
-    sponsor: 'KESTREL',
+    sponsor: 'ZEPHRA',
     build: 0.95 + ((i * 37) % 10) / 70,
     height: 0.97 + ((i * 53) % 10) / 160,
     ...extra,
@@ -37,7 +37,7 @@ export function fielderKit(i: number, extra: Partial<Kit> = {}): Kit {
 /** Batting side: burnt amber. */
 /** Batting side: gold shirts, deep green helmets. */
 export function batsmanKit(extra: Partial<Kit> = {}): Kit {
-  const k: Kit = { jersey: 0xe9b824, trim: 0x143d2b, trousers: 0xe2b01f, skin: 0x9a6238, shoes: 0xf2f2f2, helmet: 0x143d2b, pads: true, gloves: 'batting', detail: 'high', number: 18, name: 'T. HALVERN', sponsor: 'VOLTA', ...extra };
+  const k: Kit = { jersey: 0xe9b824, trim: 0x143d2b, trousers: 0xe2b01f, skin: 0x9a6238, shoes: 0xf2f2f2, helmet: 0x143d2b, pads: true, gloves: 'batting', detail: 'high', number: 18, name: 'T. HALVERN', sponsor: 'OVENTRA', ...extra };
   return CASUAL ? casual(extra.number === 33 ? 4 : 0, k) : k;
 }
 

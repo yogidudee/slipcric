@@ -16,18 +16,21 @@ import {
 import { CFG, Hand } from '../core/Config';
 import { BatPose } from '../physics/BatCollision';
 import { canvasTexture, makeCanvas, prand } from '../core/TextureUtils';
+import { applySurface } from '../animation/Surface';
 import { smoothstep } from '../core/Rng';
 
 const B = CFG.bat;
+/** drawn half-width: the legal maximum is 10.8 cm across. The hit test keeps its slightly wider blade (CFG.bat.halfWidth). */
+const VW = 0.054;
 
 /** blade outline: half-width at height fraction v (rounded toe, sloping shoulders) */
 function halfWidthAt(v: number): number {
-  let w = B.halfWidth;
+  let w = VW;
   if (v < 0.07) {
     const u = 1 - v / 0.07;
     w *= Math.sqrt(Math.max(0.05, 1 - u * u * 0.62));
   }
-  if (v > 0.9) w = B.halfWidth + (0.021 - B.halfWidth) * smoothstep(0.9, 1, v);
+  if (v > 0.9) w = VW + (0.021 - VW) * smoothstep(0.9, 1, v);
   return w;
 }
 /** edge thickness */
@@ -58,7 +61,7 @@ function buildBladeGeometry(): BufferGeometry {
     const z0 = bowAt(v);
     const push = (x: number, z: number, back: boolean) => {
       pos.push(x, y, z + z0);
-      const u = (x / B.halfWidth) * 0.5 + 0.5;
+      const u = (x / VW) * 0.5 + 0.5;
       uv.push(back ? 0.5 + u * 0.5 : u * 0.5, v);
     };
     // face (slightly convex), 5 points
@@ -322,7 +325,8 @@ export class CricketBat {
     this.swing.add(this.model);
     this.model.position.y = -B.pivotLocalY;
 
-    this.bladeMat = new MeshStandardMaterial({ map: buildBatTexture(), roughness: 0.42, metalness: 0, side: DoubleSide });
+    // willow: scanned grain relief and roughness under the painted face
+    this.bladeMat = applySurface(new MeshStandardMaterial({ map: buildBatTexture(), roughness: 0.5, metalness: 0, side: DoubleSide }), { tex: './textures/pbr/wood_nr.jpg', scale: 2, strength: 1.5, uv: true });
     const blade = new Mesh(buildBladeGeometry(), this.bladeMat);
     blade.castShadow = true;
     this.model.add(blade);

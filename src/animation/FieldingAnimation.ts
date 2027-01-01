@@ -17,6 +17,53 @@ function basePose(f: FielderState): Pose {
  * side-step, reaching hands (IK on the real ball), dive, catch, spill, chase and reactions.
  * `alert` (0..1) lifts close catchers out of the deep crouch as the ball is delivered.
  */
+/**
+ * Waiting between balls. Every fielder gets one of four idles, his own tempo and his own
+ * start time (all from his seed), so no two move together. It fades out as the bowler runs in.
+ */
+function addIdle(rig: CharacterRig, time: number, seed: number, amount: number) {
+  if (amount <= 0.01) return;
+  const style = Math.abs(Math.floor(seed * 7.13)) % 4;
+  const tempo = 0.75 + ((seed * 0.37) % 1 + 1) % 1 * 0.5;
+  const t = (time + seed * 3.7) * tempo;
+  const k = amount;
+  // everyone breathes
+  rig.layer('chest', Math.sin(t * 1.6) * 0.012 * k);
+  switch (style) {
+    case 0: {
+      // shifting weight from foot to foot
+      const s = Math.sin(t * 0.9);
+      rig.layer('hips', 0, 0, s * 0.035 * k);
+      rig.layer('spine', 0, 0, -s * 0.03 * k);
+      rig.layer('neck', 0, Math.sin(t * 0.31) * 0.12 * k);
+      break;
+    }
+    case 1: {
+      // hands towards the knees, bobbing on the balls of the feet
+      const s = Math.sin(t * 2.1) * 0.5 + 0.5;
+      rig.layer('spine', s * 0.04 * k);
+      rig.layer('knL', s * 0.05 * k);
+      rig.layer('knR', s * 0.05 * k);
+      break;
+    }
+    case 2: {
+      // looking about, rocking forward and back
+      rig.layer('spine', Math.sin(t * 0.7) * 0.03 * k);
+      rig.layer('neck', Math.sin(t * 0.5 + 1) * 0.05 * k, Math.sin(t * 0.23) * 0.22 * k);
+      break;
+    }
+    default: {
+      // loosening the shoulders and shaking the arms out
+      const s = Math.sin(t * 1.3);
+      rig.layer('shL', 0, 0, s * 0.06 * k);
+      rig.layer('shR', 0, 0, -s * 0.06 * k);
+      rig.layer('elL', Math.max(0, Math.sin(t * 2.6)) * 0.08 * k);
+      rig.layer('elR', Math.max(0, Math.sin(t * 2.6 + 1.2)) * 0.08 * k);
+      rig.layer('chest', 0, Math.sin(t * 0.6) * 0.05 * k);
+    }
+  }
+}
+
 export function poseFielder(rig: CharacterRig, f: FielderState, dt: number, alert: number, phaseSeed = 0) {
   const a = Math.min(1, dt * 12);
   const root = rig.root;
@@ -31,8 +78,7 @@ export function poseFielder(rig: CharacterRig, f: FielderState, dt: number, aler
     case 'ready': {
       rig.blendTo(basePose(f), a * 0.6);
       if (f.close && alert > 0) rig.blendTo(POSE.slip, a * alert);
-      // breathing / weight shift
-      rig.add('spine', Math.sin(f.actionT * 1.7 + phaseSeed) * 0.0012);
+      addIdle(rig, f.actionT, phaseSeed, 1 - alert);
       break;
     }
     case 'moving': {

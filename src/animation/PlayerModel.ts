@@ -1,6 +1,7 @@
 import { Bone, CanvasTexture, Color, Mesh, MeshStandardMaterial, Object3D, Quaternion, SRGBColorSpace, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { SURFACES, applySurface } from './Surface';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { CharacterRig, JointName, Kit } from './CharacterRig';
 
@@ -130,12 +131,15 @@ async function loadOne(url: string): Promise<Template | null> {
   }
 }
 
+/** which scanned surface each named part of the model wears */
+const PART_SURFACE: Record<string, string> = { skin: 'skin', hands: 'skin', trousers: 'trousers', shoes: 'shoes', pads: 'pads', straps: 'cap', gloves: 'gloves', cap: 'cap', hat: 'cap' };
 const matCache = new Map<string, MeshStandardMaterial>();
-function material(color: number, roughness: number, metalness = 0): MeshStandardMaterial {
-  const key = `${color}|${roughness}|${metalness}`;
+function material(color: number, roughness: number, metalness = 0, surface = ''): MeshStandardMaterial {
+  const key = `${color}|${roughness}|${metalness}|${surface}`;
   let m = matCache.get(key);
   if (!m) {
     m = new MeshStandardMaterial({ color: new Color(color), roughness, metalness, vertexColors: true });
+    if (SURFACES[surface]) applySurface(m, SURFACES[surface]);
     matCache.set(key, m);
   }
   return m;
@@ -174,7 +178,7 @@ function jerseyMaterial(kit: Kit): MeshStandardMaterial {
   // front: sponsor across the chest, crest over the heart, small number
   g.fillStyle = trim;
   g.font = 'italic 900 40px system-ui, "Segoe UI", sans-serif';
-  g.fillText(kit.sponsor ?? 'VOLTA', 256, 206);
+  g.fillText(kit.sponsor ?? 'OVENTRA', 256, 206);
   g.fillRect(256 - 58, 228, 116, 4);
   g.beginPath();
   g.moveTo(296, 132);
@@ -210,7 +214,7 @@ function jerseyMaterial(kit: Kit): MeshStandardMaterial {
   tex.flipY = false;
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
-  m = new MeshStandardMaterial({ map: tex, roughness: 0.85, vertexColors: true });
+  m = applySurface(new MeshStandardMaterial({ map: tex, roughness: 0.85, vertexColors: true }), SURFACES.shirt);
   matCache.set(key, m);
   return m;
 }
@@ -300,7 +304,7 @@ export class PlayerSkin {
       }
       // an authored model may ship relief, roughness and occlusion maps: keep them, the kit only sets colour and print
       const src = m.material as MeshStandardMaterial;
-      let mat = o.name === 'jersey' ? jerseyMaterial(kit) : material(l[0], l[1], l[2] ?? 0);
+      let mat = o.name === 'jersey' ? jerseyMaterial(kit) : material(l[0], l[1], l[2] ?? 0, PART_SURFACE[o.name] ?? '');
       if (src && (src.normalMap || src.roughnessMap || src.aoMap)) {
         mat = mat.clone();
         mat.normalMap = src.normalMap;

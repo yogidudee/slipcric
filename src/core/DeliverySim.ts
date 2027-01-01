@@ -1,7 +1,8 @@
 import { Vector3 } from 'three';
 import { CFG, Hand } from './Config';
 import { Rng } from './Rng';
-import { BallState, copyBall, createBall, stepBall } from '../physics/BallPhysics';
+import { BallState, copyBall, createBall, deflectOffPad, setBackspin, stepBall, sweepCapsule } from '../physics/BallPhysics';
+import { PHYS } from '../physics/PhysicsSettings';
 import {
   BatContact,
   BatPose,
@@ -14,7 +15,7 @@ import {
   sweepBat,
 } from '../physics/BatCollision';
 import { contactQuality } from '../physics/ContactQuality';
-import { ShotResult, SwingIntent, computeShot } from '../physics/ShotPhysics';
+import { ShotResult, SwingIntent, computeShot, shotBackspin } from '../physics/ShotPhysics';
 import { DeliverySpec, applySpecToBall } from '../physics/DeliveryGenerator';
 import { StumpsState, breakWicket, createStumps, resetStumps, stepStumps, sweepStumps } from '../physics/WicketPhysics';
 import {
@@ -73,6 +74,7 @@ export type SimEvent =
   | { type: 'bounce'; x: number; z: number; speed: number; pitch: boolean }
   | { type: 'contact'; quality: number; kind: string; edge: EdgeKind | ''; feather: boolean; region: string }
   | { type: 'miss' }
+  | { type: 'pad' }
   | { type: 'stumps'; playedOn: boolean }
   | { type: 'catchPlanned'; plan: CatchPlan }
   | { type: 'keeperTake' }
@@ -98,6 +100,7 @@ export function standHeight(rad: number): number {
 const _pose = createBatPose();
 const _probe = createBall();
 const _tmp = new Vector3();
+const _pn = new Vector3();
 const _mv = new Vector3();
 const _aim = { x: 0, y: 0 };
 
@@ -209,6 +212,7 @@ export class DeliverySim {
     applySpecToBall(spec, this.ball);
     this.phase = 'flight';
     this.time = 0;
+    this.padHit = false;
   }
 
   /** where the current trajectory will cross the batting plane */
@@ -262,6 +266,27 @@ export class DeliverySim {
     return true;
   }
 
+  /** the striker's pads as capsules (knee -> ankle, world space); the game refreshes them every frame */
+  pads: { a: Vector3; b: Vector3 }[] = [];
+  private padHit = false;
+
+  /** continuous ball-v-pad test for the step just taken; true when the ball struck a pad */
+  private checkPads(): boolean {
+    if (this.padHit || this.pending) return false;
+    const b = this.ball;
+    if (b.held || b.pos.z < -2.5 || b.prev.z > 1.5) return false;
+    for (const p of this.pads) {
+      const t = sweepCapsule(b.prev, b.pos, p.a, p.b, PHYS.padRadius, _pn);
+      if (t < 0) continue;
+      b.pos.lerpVectors(b.prev, b.pos, t);
+      deflectOffPad(b, _pn);
+      this.padHit = true;
+      this.events.push({ type: 'pad' });
+      return true;
+    }
+    return false;
+  }
+
   step(dt: number) {
     if (this.phase === 'idle' || this.phase === 'dead') return;
     this.time += dt;
@@ -278,6 +303,15 @@ export class DeliverySim {
         const c = sweepBat(b.prev, b.pos, this.pose, this.contactBuf);
         if (c) {
           this.onContact(c);
+          return;
+        }
+        if (this.checkPads()) {
+          // beaten and struck on the pad: the ball drops dead in front of the stumps
+          this.missed = true;
+          this.timeToContact = -1e-3;
+          this.contactTime = this.time;
+          this.events.push({ type: 'miss' });
+          this.finish(this.makeOutcome('playmiss', 0, false, '', 'DOT BALL', 'Struck on the pad'), 0.9);
           return;
         }
         if (dist < -0.14) {
@@ -297,6 +331,11 @@ export class DeliverySim {
           }
         }
       } else {
+        if (this.checkPads()) {
+          this.catchPlan = null;
+          this.finish(this.makeOutcome('playmiss', 0, false, '', 'DOT BALL', 'Struck on the pad'), 0.9);
+          return;
+        }
         this.afterBat(dt);
       }
       return;
@@ -306,6 +345,7 @@ export class DeliverySim {
     this.postTime += dt;
     stepBall(b, dt);
     if (b.justBounced) this.pushBounce();
+    this.checkPads();
     this.afterBat(dt);
   }
 
@@ -337,7 +377,7 @@ export class DeliverySim {
       if (hit >= 0) {
         const playedOn = !!this.contact;
         breakWicket(this.stumps, hit, b.vel, b.pos.y);
-        b.vel.multiplyScalar(0.28);
+        b.vel.multiplyScalar(PHYS.stumpSpeedKeep);
         b.vel.x += (b.pos.x - (hit - 1) * CFG.world.stumpOffset) * 30;
         b.vel.y = Math.abs(b.vel.y) * 0.5 + 0.6;
         this.catchPlan = null;
@@ -440,10 +480,9 @@ export class DeliverySim {
     this.shot = computeShot(c, this.quality, b.vel, this.pose, this.hand, this.rng, live.map((f) => f.pos), b.vel, this.swingIntent);
     b.bounces = 0;
     b.rolling = false;
-    b.swingAx = 0;
+    b.seamAngle = 0;
     b.seamDv = 0;
-    b.drag = CFG.shot.dragK;
-    b.spinRate = 25 + this.shot.speed;
+    setBackspin(b, b.vel.y > 1 ? shotBackspin(this.shot.speed) : -20);
     this.phase = 'post';
     this.postTime = 0;
     this.events.push({
@@ -559,7 +598,7 @@ export class DeliverySim {
       b.vel.x += this.rng.range(-1, 1) * 1.2;
       b.vel.z += this.rng.range(-0.4, 0.8) * 1.2;
       b.vel.y = 1.2 + Math.min(1.5, sp * 0.05);
-      b.spinRate *= 0.4;
+      b.spin.multiplyScalar(0.4);
       this.events.push({ type: 'dropped', fielder: f });
       this.catchPlan = null;
       this.startChaseForce(f);

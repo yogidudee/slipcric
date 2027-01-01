@@ -307,6 +307,15 @@ export class CharacterRig {
     c[2] += z;
   }
 
+  private lay: Partial<Record<JointName, [number, number, number]>> = {};
+  /** an offset shown this frame only, on top of the pose; it does not build up (idles, breathing) */
+  layer(n: JointName, x: number, y = 0, z = 0) {
+    const l = (this.lay[n] ??= [0, 0, 0]);
+    l[0] += x;
+    l[1] += y;
+    l[2] += z;
+  }
+
   get(n: JointName) {
     return this.cur[n];
   }
@@ -316,7 +325,11 @@ export class CharacterRig {
     this.hold = null;
     for (const n of JOINTS) {
       const c = this.cur[n];
-      this.j[n].rotation.set(c[0], c[1], c[2]);
+      const l = this.lay[n];
+      if (l) {
+        this.j[n].rotation.set(c[0] + l[0], c[1] + l[1], c[2] + l[2]);
+        l[0] = l[1] = l[2] = 0;
+      } else this.j[n].rotation.set(c[0], c[1], c[2]);
     }
     if (this.grounded) {
       // forward kinematics for both ankles in root space (sagittal + frontal lean of the hip chain)

@@ -19,6 +19,10 @@ import {
   Scene,
   TorusGeometry,
   Vector2,
+  AdditiveBlending,
+  ShaderMaterial,
+  Object3D,
+  Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CFG } from '../core/Config';
@@ -28,7 +32,7 @@ import { createPitch } from './Pitch';
 import { CrowdLayer, createCrowdLayer, crowdTexture } from './Crowd';
 import { standHeight } from '../core/DeliverySim';
 
-const BRANDS = ['VOLTA ENERGY', 'KESTREL AIR', 'NIMBUS COLA', 'ORBITAL BANK', 'PEAK SPORTS', 'LUMEN MOBILE', 'SWEET SPOT', 'HALCYON TYRES', 'NORTHWIND', 'TERRA FOODS'];
+const BRANDS = ['OVENTRA ENERGY', 'ZEPHRA AIR', 'NIMBUS COLA', 'ORBITAL BANK', 'DRAVIK SPORTS', 'QUILLO MOBILE', 'SWEET SPOT', 'HALCYON TYRES', 'NORTHWIND', 'TERRA FOODS'];
 const BRAND_BG = ['#0c1a33', '#f4f4f0', '#c8f31d', '#102a52', '#111318', '#f4f4f0', '#0c1a33', '#c9342c', '#f4f4f0', '#1c6b4a'];
 const BRAND_FG = ['#c8f31d', '#0c1a33', '#0c1a33', '#ffffff', '#c8f31d', '#c9342c', '#ffffff', '#ffffff', '#15335f', '#f4f4f0'];
 
@@ -98,6 +102,10 @@ export class Stadium {
   private screenTex: CanvasTexture;
   private boardsTex = boardsTexture();
   private ribbonTex!: CanvasTexture;
+  /** world positions of the four floodlight lamp banks */
+  towers: Vector3[] = [];
+  private nightOnly: Object3D[] = [];
+  private lampMat!: MeshBasicMaterial;
   private excite = 0;
   private exciteTarget = 0;
   private time = 0;
@@ -188,7 +196,7 @@ export class Stadium {
     // the upper decks sit in the shade of the roof
     const shadeOf = [0xffffff, 0xd2d2d2, 0xa9a9a9];
     TIERS.forEach(([r0, r1], i) => {
-      lathe([[r0, tierY(i, r0)], [r1, tierY(i, r1)]], new MeshLambertMaterial({ map: crowdTex[i], color: shadeOf[i], side: DoubleSide }));
+      lathe([[r0, tierY(i, r0)], [r1, tierY(i, r1)]], new MeshStandardMaterial({ map: crowdTex[i], color: shadeOf[i], side: DoubleSide, roughness: 1 }));
     });
 
     // hospitality level between the lower and middle tiers: floor slabs with glass between them
@@ -293,6 +301,7 @@ export class Stadium {
     const lampTex = lampTexture();
     const poleMat = new MeshStandardMaterial({ color: 0x4a5160, roughness: 0.5, metalness: 0.6 });
     const lampMat = new MeshBasicMaterial({ map: lampTex, color: 0xfff6dd });
+    this.lampMat = lampMat;
     const glowTex = (() => {
       const [c, x] = makeCanvas(128, 128);
       const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -343,10 +352,30 @@ export class Stadium {
       g.add(mast);
       mast.updateMatrixWorld(true);
       head.lookAt(0, 0, cz);
-      const glow = new Mesh(new PlaneGeometry(40, 40), new MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, fog: false }));
-      glow.position.set(Math.sin(a) * 116.5, 69, cz + Math.cos(a) * 116.5);
+      const lampPos = new Vector3(Math.sin(a) * 116.5, 69, cz + Math.cos(a) * 116.5);
+      this.towers.push(lampPos);
+      // light haze around the lamps: a small additive halo, and a faint shaft that dies out
+      // long before it reaches the ground so nothing on the field is washed over
+      const glow = new Mesh(new PlaneGeometry(34, 34), new MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, fog: false, blending: AdditiveBlending, opacity: 0.7, toneMapped: false }));
+      glow.position.copy(lampPos);
       glow.lookAt(0, 20, cz);
-      g.add(glow);
+      const len = 70;
+      const shaftG = new CylinderGeometry(8, 30, len, 24, 1, true);
+      shaftG.translate(0, -len / 2, 0).rotateX(-Math.PI / 2); // apex at the origin, pointing down +Z
+      const shaft = new Mesh(shaftG, new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        side: DoubleSide,
+        uniforms: { uLen: { value: len } },
+        vertexShader: 'varying float vD; varying vec3 vN; varying vec3 vV; void main(){ vD = position.z; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'uniform float uLen; varying float vD; varying vec3 vN; varying vec3 vV; void main(){ float along = 1.0 - clamp(vD / uLen, 0.0, 1.0); float rim = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(vec3(0.85, 0.9, 1.0), along * along * rim * rim * 0.05); }',
+      }));
+      shaft.position.copy(lampPos);
+      shaft.lookAt(0, 0, cz);
+      shaft.renderOrder = 4;
+      this.nightOnly.push(glow, shaft);
+      g.add(glow, shaft);
     }
 
     // ---- big screens ----
@@ -371,7 +400,7 @@ export class Stadium {
 
     // ---- flags ----
     const flagMat = (color: number) => {
-      const mat = new MeshLambertMaterial({ color, side: DoubleSide });
+      const mat = new MeshStandardMaterial({ color, side: DoubleSide, roughness: 0.9 });
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uTime = this.flagTime;
         sh.vertexShader = sh.vertexShader
@@ -403,6 +432,14 @@ export class Stadium {
   }
 
   /** broadcast-style scoreboard on the big screens */
+  /** lamps burn, halo and shafts show at night; by day the banks are switched off */
+  setNight(night: boolean) {
+    for (const o of this.nightOnly) o.visible = night;
+    this.lampMat.color.set(night ? 0xfff6dd : 0x5b6068);
+    (this.lampMat as any).toneMapped = !night;
+    this.lampMat.needsUpdate = true;
+  }
+
   setScreen(title: string, big: string, small: string) {
     const g = this.screenCtx;
     g.fillStyle = '#0a1224';

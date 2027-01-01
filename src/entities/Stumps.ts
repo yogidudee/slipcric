@@ -1,10 +1,11 @@
+import { SURFACES, applySurface } from '../animation/Surface';
 import { CylinderGeometry, Group, Mesh, MeshStandardMaterial, SphereGeometry } from 'three';
 import { CFG } from '../core/Config';
 import { StumpsState, stumpX } from '../physics/WicketPhysics';
 
-const wood = new MeshStandardMaterial({ color: 0xe9d8a6, roughness: 0.55 });
+const wood = applySurface(new MeshStandardMaterial({ color: 0xe9d8a6, roughness: 0.6 }), { ...SURFACES.wood, scale: 14, wear: [0.04, 0.1, 0.5, 0, 1, 0], wearTint: 0x8d7a52 });
 const band = new MeshStandardMaterial({ color: 0xc8f31d, roughness: 0.5, emissive: 0x2a3305 });
-const bailMat = new MeshStandardMaterial({ color: 0xf0e2b6, roughness: 0.5 });
+const bailMat = applySurface(new MeshStandardMaterial({ color: 0xf0e2b6, roughness: 0.55 }), { ...SURFACES.wood, scale: 30 });
 
 /** Three stumps and two separate bails. Driven by StumpsState so a hit sends them flying. */
 export class Stumps {
