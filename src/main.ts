@@ -10,6 +10,12 @@ loadPlayerModel('./models/player.glb').then(() => {
 try {
   const game = new Game(canvas);
   (window as any).__game = game;
+  if (new URLSearchParams(location.search).has('audit')) {
+    import('./dev/AuditMode').then((m) => {
+      (window as any).__audit = (save = true) => m.runAudit(game, save);
+      if (new URLSearchParams(location.search).get('audit') === '1') setTimeout(() => m.runAudit(game, true), 1500);
+    });
+  }
   const loop = new GameLoop((dt) => game.frame(dt));
   loop.start();
   requestAnimationFrame(() => requestAnimationFrame(() => boot.classList.add('gone')));

@@ -1,0 +1,57 @@
+{
+  "when": "2027-01-01T16:56:56.976Z",
+  "quality": "high",
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "shots": [
+    {
+      "name": "1_behind_bowler",
+      "frameMs": 237.77,
+      "frameP95": 300,
+      "renderMs": 4.5,
+      "drawCalls": 267,
+      "triangles": 508258,
+      "width": 704,
+      "height": 396
+    },
+    {
+      "name": "2_behind_batsman",
+      "frameMs": 268.32,
+      "frameP95": 316.7,
+      "renderMs": 5.7,
+      "drawCalls": 267,
+      "triangles": 508278,
+      "width": 704,
+      "height": 396
+    },
+    {
+      "name": "3_side_on_crease",
+      "frameMs": 274.16,
+      "frameP95": 333.2,
+      "renderMs": 4.9,
+      "drawCalls": 236,
+      "triangles": 506014,
+      "width": 704,
+      "height": 396
+    },
+    {
+      "name": "4_boundary_fielder",
+      "frameMs": 248.32,
+      "frameP95": 316.6,
+      "renderMs": 3.9,
+      "drawCalls": 210,
+      "triangles": 502190,
+      "width": 704,
+      "height": 396
+    },
+    {
+      "name": "5_crowd",
+      "frameMs": 219.44,
+      "frameP95": 283.3,
+      "renderMs": 3.2,
+      "drawCalls": 211,
+      "triangles": 502180,
+      "width": 704,
+      "height": 396
+    }
+  ]
+}
